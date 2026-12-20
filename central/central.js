@@ -1,4 +1,4 @@
-import { DAY_NAMES, TIME_ZONE, brl, mapsUrl, normalizeSettings, paymentText, storeStatus } from "/shared/store.js?v=6";
+import { DAY_NAMES, FEES_CITY, TIME_ZONE, bairroKey, brl, mapsUrl, normalizeSettings, paymentText, storeStatus } from "/shared/store.js?v=7";
 import { mountTabbar } from "/tabbar.js?v=1";
 import { MAP_CENTER, googleMapsLink, initials, mapDrivers, mapOrders, sinceText } from "/map-utils.js?v=1";
 
@@ -384,7 +384,7 @@ function showView(next) {
 }
 const showBoard = (b) => { board = b; showView("pedidos"); renderOrders(); };
 
-const TAB_OF_VIEW = { pedidos: "pedidos", mapa: "mapa", cardapio: "cardapio", loja: "loja", horarios: "loja", pix: "loja", entregadores: "entregadores" };
+const TAB_OF_VIEW = { pedidos: "pedidos", mapa: "mapa", cardapio: "cardapio", loja: "loja", taxas: "loja", horarios: "loja", pix: "loja", entregadores: "entregadores" };
 function setupTabbar() {
   if (tabbar) return;
   tabbar = mountTabbar($("tabbarHost"), {
@@ -401,7 +401,8 @@ function setupTabbar() {
       ] },
       { key: "cardapio", label: "Cardápio", run: () => showView("cardapio") },
       { key: "loja", label: "Loja", items: [
-        { label: "Loja e entrega", run: () => showView("loja"), current: () => view === "loja" },
+        { label: "Loja e contato", run: () => showView("loja"), current: () => view === "loja" },
+        { label: "Taxas de entrega", run: () => showView("taxas"), current: () => view === "taxas", tag: () => (settings?.freeDelivery ? "Frete grátis" : "") },
         { label: "Horários", run: () => showView("horarios"), current: () => view === "horarios" },
         { label: "Pix pelo site", run: () => showView("pix"), current: () => view === "pix", tag: () => (settings && !pixOnline ? "Desligado" : "") },
       ] },
@@ -580,14 +581,123 @@ async function saveMode(mode) {
   } catch (error) { settings.mode = prev; renderStore(); toast(error.message, true); }
 }
 
-function feeRow(f = { bairro: "", fee: "" }) {
-  return `<tr><td><input data-k="bairro" placeholder="Nome do bairro" value="${esc(f.bairro)}"></td>
-    <td><div class="money"><span>R$</span><input data-k="fee" inputmode="decimal" value="${esc(num(f.fee))}"></div></td>
-    <td><button type="button" class="del" aria-label="Tirar bairro">×</button></td></tr>`;
+// ---------- taxas de entrega (áreas e bairros, no jeito do painel do Quero) ----------
+// Rascunho da lista: só vai para o banco no "Salvar taxas".
+let feeDraft = [];
+let feesDirty = false;
+const sortFees = (list) => list.sort((a, b) => a.bairro.localeCompare(b.bairro, "pt-BR", { sensitivity: "base" }));
+
+function renderTaxas() {
+  if (feesDirty) return; // não apaga o que está sendo editado
+  feeDraft = sortFees(settings.fees.map((f) => ({ ...f })));
+  $("txCity").textContent = FEES_CITY;
+  $("txFree").checked = settings.freeDelivery;
+  $("txDiscOn").checked = settings.feeDiscount > 0;
+  $("txDisc").value = settings.feeDiscount > 0 ? String(settings.feeDiscount).replace(".", ",") : "";
+  $("c-min").value = settings.minOrder ? num(settings.minOrder) : "";
+  $("c-fee").value = num(settings.defaultFee);
+  $("c-other").checked = settings.allowOtherBairro;
+  syncTaxOpts();
+  drawFees();
 }
-$("addFee").addEventListener("click", () => {
-  $("fees").insertAdjacentHTML("beforeend", feeRow());
-  $("fees").lastElementChild.querySelector("input").focus();
+
+function feeCard(f, i) {
+  const name = esc(f.bairro);
+  return `<article class="bcard${f.active ? "" : " off"}" data-i="${i}" data-key="${esc(bairroKey(f.bairro))}">
+    <b class="bcard-name">${name}</b>
+    <div class="bseg" role="radiogroup" aria-label="Entrega em ${name}">
+      <button type="button" role="radio" data-txact="${i}" data-v="0" aria-checked="${!f.active}" class="${f.active ? "" : "on"}">inativo</button>
+      <button type="button" role="radio" data-txact="${i}" data-v="1" aria-checked="${f.active}" class="${f.active ? "on" : ""}">ativo</button>
+    </div>
+    <div class="bcard-fields">
+      <label class="bfield"><span class="bl">Pedido mínimo para o bairro</span><span class="money"><span>R$</span><input data-txk="min" data-i="${i}" inputmode="decimal" value="${num(f.min)}" aria-label="Pedido mínimo em ${name}"></span></label>
+      <label class="bfield"><span class="bl">Taxa de entrega</span><span class="money"><span>R$</span><input data-txk="fee" data-i="${i}" inputmode="decimal" value="${num(f.fee)}" aria-label="Taxa de entrega em ${name}"></span></label>
+      <button type="button" class="bcard-del" data-txdel="${i}" aria-label="Remover ${name}" title="Remover bairro">×</button>
+    </div>
+  </article>`;
+}
+
+function drawFees() {
+  $("txGrid").innerHTML = feeDraft.map(feeCard).join("");
+  filterFees(); countFees();
+}
+function filterFees() {
+  const q = bairroKey($("txSearch").value);
+  let shown = 0;
+  $("txGrid").querySelectorAll(".bcard").forEach((c) => { const on = !q || c.dataset.key.includes(q); c.classList.toggle("hidden", !on); shown += on; });
+  $("txEmpty").classList.toggle("hidden", shown > 0 || !feeDraft.length);
+}
+function countFees() {
+  const on = feeDraft.filter((f) => f.active).length;
+  $("txCount").textContent = `${on} de ${feeDraft.length} ativo${feeDraft.length === 1 ? "" : "s"}`;
+  $("txCount").classList.toggle("none", on === 0);
+}
+function syncTaxOpts() { $("txDiscBox").classList.toggle("hidden", !$("txDiscOn").checked); }
+function feesChanged() {
+  feesDirty = true;
+  const ok = $("ok-taxas"); ok.textContent = "Alterações não salvas"; ok.classList.remove("bad"); ok.classList.add("pending");
+}
+function setActive(i, active) {
+  feeDraft[i].active = active;
+  const card = $("txGrid").querySelector(`.bcard[data-i="${i}"]`);
+  card.classList.toggle("off", !active);
+  card.querySelectorAll("[data-txact]").forEach((b) => { const on = (b.dataset.v === "1") === active; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); });
+  countFees(); feesChanged();
+}
+
+$("view-taxas").addEventListener("click", (e) => {
+  const act = e.target.closest("[data-txact]");
+  if (act) { setActive(Number(act.dataset.txact), act.dataset.v === "1"); return; }
+  const del = e.target.closest("[data-txdel]");
+  if (del) {
+    const i = Number(del.dataset.txdel);
+    if (!confirm(`Remover o bairro ${feeDraft[i].bairro} da lista?`)) return;
+    feeDraft.splice(i, 1); drawFees(); feesChanged();
+    return;
+  }
+  if (e.target.closest("#txAllOn, #txAllOff")) {
+    const active = Boolean(e.target.closest("#txAllOn"));
+    feeDraft.forEach((f) => { f.active = active; }); drawFees(); feesChanged();
+    toast(active ? "Todos os bairros ativos" : "Todos os bairros inativos");
+    return;
+  }
+  if (e.target.closest("#txSameGo")) {
+    if (!$("txSame").value.trim()) { toast("Digite a taxa que vai valer para todos os bairros.", true); $("txSame").focus(); return; }
+    const fee = parseNum($("txSame").value);
+    feeDraft.forEach((f) => { f.fee = fee; }); drawFees(); feesChanged();
+    toast(`Taxa ${brl(fee)} em todos os ${feeDraft.length} bairros`);
+  }
+});
+$("view-taxas").addEventListener("input", (e) => {
+  const k = e.target.dataset.txk;
+  if (k) { feeDraft[Number(e.target.dataset.i)][k] = parseNum(e.target.value); feesChanged(); return; }
+  if (e.target.id === "txSearch") { filterFees(); return; }
+  if (["txDisc", "c-min", "c-fee"].includes(e.target.id)) feesChanged();
+});
+$("view-taxas").addEventListener("change", (e) => {
+  if (e.target.dataset.txk) { e.target.value = num(parseNum(e.target.value)); return; }
+  if (e.target.id === "txDiscOn") { syncTaxOpts(); if (e.target.checked && !$("txDisc").value) $("txDisc").focus(); }
+  if (["txFree", "txDiscOn", "c-other"].includes(e.target.id)) feesChanged();
+});
+$("txAdd").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = $("txNew").value.replace(/\s+/g, " ").trim().toLocaleUpperCase("pt-BR");
+  if (name.length < 2) { toast("Digite o nome do bairro.", true); $("txNew").focus(); return; }
+  const key = bairroKey(name);
+  let i = feeDraft.findIndex((f) => bairroKey(f.bairro) === key);
+  if (i >= 0) toast(`${feeDraft[i].bairro} já está na lista.`, true);
+  else {
+    const f = { bairro: name, fee: 0, min: 0, active: true };
+    feeDraft.push(f); sortFees(feeDraft); i = feeDraft.indexOf(f);
+    $("txNew").value = ""; $("txSearch").value = "";
+    drawFees(); feesChanged();
+  }
+  const card = $("txGrid").querySelector(`.bcard[data-i="${i}"]`);
+  if (card && !card.classList.contains("hidden")) {
+    card.scrollIntoView({ behavior: "smooth", block: "center" });
+    card.classList.add("flash"); setTimeout(() => card.classList.remove("flash"), 1600);
+    card.querySelector('[data-txk="fee"]').focus({ preventScroll: true });
+  }
 });
 
 function driverRow(d = { id: "", name: "", pin: "" }) {
@@ -618,14 +728,13 @@ function renderSettings() {
     </div>`).join("");
   }).join("");
 
-  // Loja e entrega
+  // Loja e contato
   $("c-wa").value = settings.whatsapp;
   $("c-pix").value = settings.pixKey;
   $("c-notice").value = settings.notice;
-  $("c-fee").value = num(settings.defaultFee);
-  $("c-min").value = settings.minOrder ? num(settings.minOrder) : "";
-  $("c-other").checked = settings.allowOtherBairro;
-  $("fees").innerHTML = settings.fees.map(feeRow).join("");
+
+  // Taxas de entrega
+  renderTaxas();
 
   // Entregadores
   $("drivers").innerHTML = (settings.drivers || []).map(driverRow).join("");
@@ -675,14 +784,21 @@ function sectionBody(section) {
     };
   }
   if (section === "loja") {
-    const fees = [...document.querySelectorAll("#fees tr")].map((r) => ({
-      bairro: r.querySelector('[data-k="bairro"]').value.trim(), fee: parseNum(r.querySelector('[data-k="fee"]').value),
-    })).filter((f) => f.bairro);
     return {
       whatsapp: $("c-wa").value.replace(/\D/g, "").replace(/^(?!55)(\d{10,11})$/, "55$1"),
       pixKey: $("c-pix").value, notice: $("c-notice").value,
-      defaultFee: parseNum($("c-fee").value), minOrder: parseNum($("c-min").value),
-      allowOtherBairro: $("c-other").checked, fees,
+    };
+  }
+  if (section === "taxas") {
+    // Lista vazia no banco volta para a lista padrão; para parar as entregas, o certo é inativar.
+    if (!feeDraft.length) throw new Error("Deixe pelo menos um bairro na lista. Para parar as entregas, use Inativar todos.");
+    const discOn = $("txDiscOn").checked;
+    const feeDiscount = discOn ? parseNum($("txDisc").value) : 0;
+    if (discOn && !(feeDiscount > 0 && feeDiscount <= 100)) throw new Error("Desconto na taxa: digite uma porcentagem de 1 a 100.");
+    return {
+      fees: feeDraft.map(({ bairro, fee, min, active }) => ({ bairro, fee, min, active })),
+      freeDelivery: $("txFree").checked, feeDiscount,
+      minOrder: parseNum($("c-min").value), defaultFee: parseNum($("c-fee").value), allowOtherBairro: $("c-other").checked,
     };
   }
   if (section === "horarios") {
@@ -714,7 +830,7 @@ function sectionBody(section) {
 
 async function saveSection(section, btn) {
   const ok = $(`ok-${section}`);
-  ok.textContent = ""; ok.classList.remove("bad");
+  ok.textContent = ""; ok.classList.remove("bad", "pending");
   let body;
   try { body = sectionBody(section); } catch (error) { ok.textContent = error.message; ok.classList.add("bad"); return; }
   const label = btn.textContent;
@@ -722,6 +838,7 @@ async function saveSection(section, btn) {
   try {
     const data = await api("/api/config", { method: "PUT", body: JSON.stringify(body) });
     settings = normalizeSettings(data.settings);
+    if (section === "taxas") { feesDirty = false; ok.classList.remove("pending"); }
     renderStore(); renderSettings();
     ok.textContent = `✓ Salvo às ${hhmm(Date.now())}`;
     toast("Alterações salvas ✓");

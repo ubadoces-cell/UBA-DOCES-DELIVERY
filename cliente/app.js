@@ -1,6 +1,6 @@
 import {
-  DAY_NAMES, DEFAULT_SETTINGS, brl, buildOrder, cleanLocation, feeFor, mapsUrl, normalizeSettings, paymentOptions, paymentText, storeStatus, whatsappText,
-} from "/shared/store.js?v=8";
+  DAY_NAMES, DEFAULT_SETTINGS, bairroMin, brl, buildOrder, cleanLocation, feeFor, findBairro, mapsUrl, normalizeSettings, paymentOptions, paymentText, storeStatus, whatsappText,
+} from "/shared/store.js?v=9";
 
 // ---------- utilidades ----------
 const $ = (id) => document.getElementById(id);
@@ -74,10 +74,10 @@ function renderStore() {
   else msg = "Fechado agora";
   st.querySelector("span").textContent = msg;
 
-  const fees = settings.fees.map((f) => f.fee);
-  if (settings.allowOtherBairro || !fees.length) fees.push(settings.defaultFee);
+  const fees = activeBairros().map((f) => feeFor(settings, f.bairro));
+  if (settings.allowOtherBairro || !settings.fees.length) fees.push(feeFor(settings, "") ?? settings.defaultFee);
   const min = Math.min(...fees); const max = Math.max(...fees);
-  $("factFee").textContent = max === 0 ? "Entrega grátis" : min === max ? `Entrega ${brl(min)}` : `Entrega a partir de ${min ? brl(min) : "grátis"}`;
+  $("factFee").textContent = !fees.length ? "Entrega a combinar" : max === 0 ? "Entrega grátis" : min === max ? `Entrega ${brl(min)}` : `Entrega a partir de ${min ? brl(min) : "grátis"}`;
   $("factPay").textContent = pixOnline ? "Pix no app ou na entrega" : "Pague na entrega";
   if (settings.minOrder) {
     $("facts").insertAdjacentHTML("beforeend", `<li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1.2 11.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8Z" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>Pedido mín. ${brl(settings.minOrder)}</span></li>`);
@@ -174,6 +174,13 @@ const count = () => Object.values(cart).reduce((s, n) => s + n, 0);
 const subtotal = () => Object.entries(cart).reduce((s, [id, n]) => s + (byId(id)?.price || 0) * n, 0);
 function bairroValue() { const v = $("f-bairro").value; return v === OTHER ? $("f-bairro-other").value.trim() : v; }
 function currentFee() { const b = bairroValue(); return b ? feeFor(settings, b) : null; }
+// Pedido mínimo do bairro escolhido (o mínimo geral é conferido no buildOrder).
+function minFor(b = bairroValue()) { return b ? bairroMin(settings, b) : 0; }
+function minShort() {
+  const b = bairroValue(); const min = minFor(b);
+  if (!min || currentFee() === null || subtotal() >= min) return null;
+  return `No bairro ${findBairro(settings, b)?.bairro || b} o pedido mínimo é ${brl(min)}. Faltam ${brl(min - subtotal())}: que tal mais um alfajor?`;
+}
 function cartTotal() { return Math.round((subtotal() + (currentFee() || 0)) * 100) / 100; }
 
 function setQty(id, qty) {
@@ -427,8 +434,10 @@ function renderTotals() {
   const fee = currentFee();
   if (step === 1 || !bairroValue()) {
     const known = bairroValue() && fee !== null;
+    const min = known ? minFor() : 0;
     $("totals").innerHTML = `<div><span>Subtotal</span><span>${brl(subtotal())}</span></div>
-      ${count() ? `<div class="hint"><span>${known ? `Entrega para ${esc(bairroValue())}` : "Taxa de entrega"}</span><span>${known ? (fee ? brl(fee) : "grátis") : "no próximo passo"}</span></div>` : ""}`;
+      ${count() ? `<div class="hint"><span>${known ? `Entrega para ${esc(bairroValue())}` : "Taxa de entrega"}</span><span>${known ? (fee ? brl(fee) : "grátis") : "no próximo passo"}</span></div>` : ""}
+      ${count() && min ? `<div class="hint"><span>Pedido mínimo no bairro</span><span>${brl(min)}</span></div>` : ""}`;
     return;
   }
   $("totals").innerHTML = `<div><span>Subtotal</span><span>${brl(subtotal())}</span></div>
@@ -451,7 +460,12 @@ function validateEntrega() {
   if (!v("f-number")) return ["Falta o número da casa (ou escreva S/N).", "f-number"];
   if (!$("f-bairro").value) return ["Escolha o seu bairro.", "f-bairro"];
   if (bairroValue().length < 2) return ["Digite o nome do seu bairro.", "f-bairro-other"];
-  if (currentFee() === null) return ["Ainda não entregamos nesse bairro. Chame a gente no WhatsApp.", "f-bairro"];
+  if (currentFee() === null) {
+    const off = findBairro(settings, bairroValue());
+    return [off ? `No momento não estamos entregando no bairro ${off.bairro}. Escolha outro bairro ou chame a gente no WhatsApp.` : "Ainda não entregamos nesse bairro. Chame a gente no WhatsApp.", "f-bairro"];
+  }
+  const short = minShort();
+  if (short) return [short, null];
   return null;
 }
 function validatePagamento() {
@@ -472,6 +486,9 @@ $("next").addEventListener("click", () => {
   }
   if (step === 1) {
     if (!count()) return;
+    // Mínimo do bairro já conhecido: avisa aqui mesmo, onde dá para pôr mais alfajores.
+    const short = minShort();
+    if (short) { showErr(short); return; }
     skippedEntrega = !validateEntrega(); // quem já pediu vai direto pro pagamento
     goStep(skippedEntrega ? 3 : 2);
   } else if (step === 2) {
@@ -498,16 +515,24 @@ document.addEventListener("keydown", (e) => {
 });
 
 // ---------- entrega ----------
+// Só os bairros ativos, em ordem alfabética.
+function activeBairros() {
+  return settings.fees.filter((f) => f.active !== false).sort((a, b) => a.bairro.localeCompare(b.bairro, "pt-BR", { sensitivity: "base" }));
+}
+function bairroLabel(f) {
+  const fee = feeFor(settings, f.bairro);
+  return `${f.bairro} · ${fee ? brl(fee) : "entrega grátis"}${f.min > 0 ? ` · mínimo ${brl(f.min)}` : ""}`;
+}
 function fillBairros() {
   const sel = $("f-bairro");
-  const opts = settings.fees.map((f) => `<option value="${esc(f.bairro)}">${esc(f.bairro)} · ${f.fee ? brl(f.fee) : "entrega grátis"}</option>`);
+  const opts = activeBairros().map((f) => `<option value="${esc(f.bairro)}">${esc(bairroLabel(f))}</option>`);
   if (!settings.fees.length || settings.allowOtherBairro) opts.push(`<option value="${OTHER}">${settings.fees.length ? "Outro bairro" : "Digitar meu bairro"}</option>`);
   sel.innerHTML = `<option value="">Escolha seu bairro…</option>${opts.join("")}`;
   if (!settings.fees.length) { sel.value = OTHER; sel.classList.add("hidden"); }
   syncBairro();
 }
 function syncBairro() { $("f-bairro-other").classList.toggle("hidden", $("f-bairro").value !== OTHER); }
-$("f-bairro").addEventListener("change", () => { syncBairro(); if ($("f-bairro").value === OTHER) $("f-bairro-other").focus(); renderFlow(); });
+$("f-bairro").addEventListener("change", () => { $("bairroOff").hidden = true; syncBairro(); if ($("f-bairro").value === OTHER) $("f-bairro-other").focus(); renderFlow(); });
 $("f-bairro-other").addEventListener("input", renderFlow);
 
 // ---------- localização (GPS) ----------
@@ -555,10 +580,16 @@ function fillMe() {
   for (const k of ["name", "phone", "street", "number"]) if (me[k]) $(`f-${k}`).value = me[k];
   const extra = [me.complement, me.reference].filter(Boolean).join(" · ");
   if (extra) $("f-complement").value = extra;
+  $("bairroOff").hidden = true;
   if (me.bairro) {
-    const known = settings.fees.some((f) => f.bairro === me.bairro);
-    if (known) $("f-bairro").value = me.bairro;
-    else if (!settings.fees.length || settings.allowOtherBairro) { $("f-bairro").value = OTHER; $("f-bairro-other").value = me.bairro; }
+    const listed = findBairro(settings, me.bairro);
+    if (listed && listed.active !== false) $("f-bairro").value = listed.bairro;
+    else if (listed) {
+      // O bairro salvo foi desativado na Central: avisa e deixa escolher outro.
+      $("f-bairro").value = "";
+      $("bairroOff").textContent = `No momento não estamos entregando no bairro ${listed.bairro}. Escolha outro bairro ou chame a gente no WhatsApp.`;
+      $("bairroOff").hidden = false;
+    } else if (!settings.fees.length || settings.allowOtherBairro) { $("f-bairro").value = OTHER; $("f-bairro-other").value = me.bairro; }
     syncBairro();
   }
   const pay = me.pay || {};

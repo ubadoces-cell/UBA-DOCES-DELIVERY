@@ -559,3 +559,7 @@ input,textarea,select,[contenteditable]{-webkit-user-select:text;user-select:tex
 @keyframes geoShake{20%{transform:translateX(-6px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(3px)}}
 .addr-label{margin:6px 2px 8px;font-size:13px;font-weight:800;color:var(--ink2)}
 .addr-label small{font-weight:500;color:var(--muted)}
+
+/* Bairro salvo que a loja desativou */
+.bairro-off{margin:8px 2px 0;padding:10px 12px;border-radius:12px;background:var(--bad-soft);color:var(--bad);font-size:13px;font-weight:700;line-height:1.35}
+.bairro-off[hidden]{display:none}

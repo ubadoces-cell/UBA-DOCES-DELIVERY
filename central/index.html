@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@1,600&family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css?v=1.9.4">
-  <link rel="stylesheet" href="/style.css?v=8">
+  <link rel="stylesheet" href="/style.css?v=9">
 </head>
 <body>
   <!-- Entrar -->
@@ -105,33 +105,67 @@
         <div class="savebar"><span class="saved" id="ok-cardapio"></span><button class="btn" data-save="cardapio">Salvar cardápio</button></div>
       </section>
 
-      <!-- LOJA E ENTREGA -->
+      <!-- LOJA -->
       <section class="view hidden" id="view-loja">
-        <header class="head"><div><h1>Loja e entrega</h1><p class="muted">Contato, aviso no site e quanto custa a entrega.</p></div></header>
-        <div class="cards2">
-          <div class="panel">
-            <h2>Contato</h2>
-            <label for="c-wa">WhatsApp que recebe os pedidos</label>
-            <input id="c-wa" inputmode="tel" placeholder="(88) 9 9999-9999">
-            <label for="c-pix">Chave Pix da loja</label>
-            <input id="c-pix" maxlength="120" placeholder="Para Pix na entrega">
-            <label for="c-notice">Aviso no topo do site</label>
-            <input id="c-notice" maxlength="200" placeholder="Ex.: Hoje a entrega pode atrasar por causa da chuva">
-            <p class="hint">Deixe vazio para não mostrar aviso.</p>
-          </div>
-          <div class="panel">
-            <h2>Entrega</h2>
-            <div class="row2">
-              <div><label for="c-fee">Taxa padrão</label><div class="money"><span>R$</span><input id="c-fee" inputmode="decimal"></div></div>
-              <div><label for="c-min">Pedido mínimo</label><div class="money"><span>R$</span><input id="c-min" inputmode="decimal" placeholder="0,00"></div></div>
+        <header class="head"><div><h1>Loja e contato</h1><p class="muted">WhatsApp, chave Pix e aviso no topo do site. Taxas e bairros ficam em Loja › Taxas de entrega.</p></div></header>
+        <div class="panel">
+          <h2>Contato</h2>
+          <label for="c-wa">WhatsApp que recebe os pedidos</label>
+          <input id="c-wa" inputmode="tel" placeholder="(88) 9 9999-9999">
+          <label for="c-pix">Chave Pix da loja</label>
+          <input id="c-pix" maxlength="120" placeholder="Para Pix na entrega">
+          <label for="c-notice">Aviso no topo do site</label>
+          <input id="c-notice" maxlength="200" placeholder="Ex.: Hoje a entrega pode atrasar por causa da chuva">
+          <p class="hint">Deixe vazio para não mostrar aviso.</p>
+        </div>
+        <div class="savebar"><span class="saved" id="ok-loja"></span><button class="btn" data-save="loja">Salvar loja</button></div>
+      </section>
+
+      <!-- TAXAS DE ENTREGA (áreas e bairros) -->
+      <section class="view hidden" id="view-taxas">
+        <header class="head">
+          <div><h1>Taxas de entrega</h1><p class="muted">Em quais bairros a loja entrega, o pedido mínimo e a taxa de cada um.</p></div>
+          <span class="tx-count" id="txCount">0 de 0 ativos</span>
+        </header>
+
+        <div class="panel tx-top">
+          <div class="tx-city">
+            <div><span class="tx-pin" aria-hidden="true">📍</span><b id="txCity"></b></div>
+            <div class="tx-bulk">
+              <button type="button" class="tx-all on" id="txAllOn">Ativar todos</button>
+              <button type="button" class="tx-all off" id="txAllOff">Inativar todos</button>
             </div>
-            <label class="switch-row"><span class="switch"><input type="checkbox" id="c-other"><i></i></span> Aceitar bairro fora da lista, com a taxa padrão</label>
-            <h3>Taxa por bairro</h3>
-            <table class="fees"><thead><tr><th>Bairro</th><th>Taxa</th><th></th></tr></thead><tbody id="fees"></tbody></table>
-            <button class="ghost-sm" id="addFee" type="button">+ Adicionar bairro</button>
+          </div>
+          <div class="tx-opts">
+            <div class="tx-opt"><label class="switch-row"><span class="switch"><input type="checkbox" id="txFree"><i></i></span><span>Frete grátis em todos os bairros</span></label></div>
+            <div class="tx-opt">
+              <label class="switch-row"><span class="switch"><input type="checkbox" id="txDiscOn"><i></i></span><span>Desconto na taxa de entrega</span></label>
+              <div class="tx-disc hidden" id="txDiscBox">
+                <div class="money pct"><input id="txDisc" inputmode="decimal" placeholder="10" aria-label="Desconto em porcentagem"><span>% de desconto</span></div>
+              </div>
+            </div>
+            <div class="tx-opt tx-same">
+              <span class="tx-lbl">Aplicar mesma taxa de entrega</span>
+              <div class="tx-same-row">
+                <div class="money"><span>R$</span><input id="txSame" inputmode="decimal" placeholder="0,00" aria-label="Mesma taxa para todos os bairros"></div>
+                <button type="button" class="tx-link" id="txSameGo">aplicar</button>
+              </div>
+            </div>
+          </div>
+          <div class="tx-more">
+            <div><label for="c-min">Pedido mínimo geral (vale em todo bairro)</label><div class="money"><span>R$</span><input id="c-min" inputmode="decimal" placeholder="0,00"></div></div>
+            <div><label for="c-fee">Taxa para bairro fora da lista</label><div class="money"><span>R$</span><input id="c-fee" inputmode="decimal"></div></div>
+            <label class="switch-row tx-other"><span class="switch"><input type="checkbox" id="c-other"><i></i></span> Aceitar bairro fora da lista (cliente digita o bairro)</label>
           </div>
         </div>
-        <div class="savebar"><span class="saved" id="ok-loja"></span><button class="btn" data-save="loja">Salvar loja e entrega</button></div>
+
+        <div class="tx-tools">
+          <div class="tx-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input id="txSearch" type="search" placeholder="Buscar bairro" aria-label="Buscar bairro" autocomplete="off"></div>
+          <form class="tx-add" id="txAdd"><input id="txNew" maxlength="60" placeholder="Novo bairro" aria-label="Nome do novo bairro" autocomplete="off"><button class="ghost-sm" type="submit">+ Adicionar bairro</button></form>
+        </div>
+        <div class="tx-grid" id="txGrid"></div>
+        <p class="hint tx-empty hidden" id="txEmpty">Nenhum bairro com esse nome.</p>
+        <div class="savebar"><span class="saved" id="ok-taxas"></span><button class="btn" data-save="taxas">Salvar taxas</button></div>
       </section>
 
       <!-- HORÁRIOS -->
@@ -171,6 +205,6 @@
   </div>
 
   <div id="printArea" class="print-only"></div>
-  <script type="module" src="/central.js?v=10"></script>
+  <script type="module" src="/central.js?v=11"></script>
 </body>
 </html>

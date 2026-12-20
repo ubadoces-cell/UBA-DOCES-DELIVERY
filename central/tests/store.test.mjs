@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_SETTINGS, buildOrder, feeFor, normalizeSettings, storeStatus, whatsappText } from "../shared/store.js";
 
-const s = normalizeSettings(DEFAULT_SETTINGS);
+// Testes antigos: loja sem lista de bairros (todo bairro paga a taxa padrão de R$ 5).
+const s = normalizeSettings({ ...DEFAULT_SETTINGS, fees: [] });
 const customer = { name: "Ana", phone: "(88) 9 9999-0000", street: "Rua A", number: "10", bairro: "Centro", location: { lat: -5.14, lng: -38.09, acc: 10 } };
 
 test("recalcula preços no servidor e ignora preço enviado", () => {
@@ -121,4 +122,95 @@ test("GPS: confere automaticamente com o endereço digitado", () => {
 test("sem localização fixa o pedido não passa", () => {
   const sem = { ...customer, location: null };
   assert.match(buildOrder(s, { customer: sem, items: [{ id: "chocolate_doce", qty: 1 }], payment: { method: "pix" } }).errors[0], /localização/);
+});
+
+// ---------- Áreas e taxas de entrega (bairros com mínimo e ativo/inativo) ----------
+import { applyFeeRules, bairroMin, findBairro } from "../shared/store.js";
+import { withDefaultFees } from "../server/settings.js";
+
+const lim = normalizeSettings(DEFAULT_SETTINGS);
+const pedido = (bairro, qty, extra = {}) => buildOrder(extra.settings || lim, {
+  customer: { ...customer, bairro }, items: [{ id: "chocolate_doce", qty }], payment: { method: "pix" },
+});
+
+test("lista padrão: 57 bairros de Limoeiro, todos ativos, com mínimo e taxa", () => {
+  assert.equal(lim.fees.length, 57);
+  assert.ok(lim.fees.every((f) => f.active));
+  const arraial = lim.fees.find((f) => f.bairro === "ARRAIAL");
+  assert.deepEqual(arraial, { bairro: "ARRAIAL", fee: 4.99, min: 19.99, active: true });
+  assert.ok(lim.fees.some((f) => f.bairro === "BROTALÂNDIA") && lim.fees.some((f) => f.bairro === "BROTOLÂNDIA"));
+  assert.equal(lim.freeDelivery, false);
+  assert.equal(lim.feeDiscount, 0);
+});
+
+test("normalize: entradas antigas { bairro, fee } viram mínimo 0 e ativas", () => {
+  const t = normalizeSettings({ fees: [{ bairro: "Centro", fee: 3 }, { bairro: "Arraial", fee: 5, min: 20, active: false }, { bairro: "centro", fee: 9 }] });
+  assert.deepEqual(t.fees, [
+    { bairro: "Centro", fee: 3, min: 0, active: true },
+    { bairro: "Arraial", fee: 5, min: 20, active: false },
+  ]);
+  assert.equal(normalizeSettings({ feeDiscount: 150 }).feeDiscount, 100);
+  assert.equal(normalizeSettings({ feeDiscount: -3 }).feeDiscount, 0);
+  assert.equal(normalizeSettings({ feeDiscount: "abc" }).feeDiscount, 0);
+});
+
+test("bairro inativo bloqueia o pedido; nome sem acento e minúsculo também casa", () => {
+  assert.equal(feeFor(lim, "joao xxiii"), 1.99);
+  assert.equal(findBairro(lim, "córrego de areia").bairro, "CÓRREGO DE AREIA");
+  const off = normalizeSettings({ ...DEFAULT_SETTINGS, fees: DEFAULT_SETTINGS.fees.map((f) => (f.bairro === "CENTRO" ? { ...f, active: false } : f)) });
+  assert.equal(feeFor(off, "Centro"), null);
+  const r = pedido("centro", 2, { settings: off });
+  assert.match(r.errors.join(" "), /não estamos entregando no bairro CENTRO/);
+  // Bairro inativo não passa nem digitado como "outro bairro".
+  assert.equal(off.allowOtherBairro, true);
+  assert.equal(feeFor(off, "CENTRO"), null);
+  // Fora da lista: taxa padrão se aceitar outro bairro, senão bloqueia.
+  assert.equal(feeFor(lim, "Bairro Novo"), lim.defaultFee);
+  assert.equal(feeFor({ ...lim, allowOtherBairro: false }, "Bairro Novo"), null);
+});
+
+test("pedido mínimo por bairro (ARRAIAL R$ 19,99) e o mínimo geral continua valendo", () => {
+  const pouco = pedido("Arraial", 2); // R$ 14,00
+  assert.deepEqual(pouco.errors, ["No bairro ARRAIAL o pedido mínimo é R$ 19,99."]);
+  const ok = pedido("Arraial", 3); // R$ 21,00
+  assert.deepEqual(ok.errors, []);
+  assert.equal(ok.order.fee, 4.99);
+  assert.equal(ok.order.total, 25.99);
+  assert.equal(ok.order.customer.bairro, "ARRAIAL");
+  assert.equal(bairroMin(lim, "centro"), 0);
+  assert.deepEqual(pedido("Centro", 1).errors, []);
+  const geral = normalizeSettings({ ...DEFAULT_SETTINGS, minOrder: 30 });
+  assert.match(pedido("Centro", 1, { settings: geral }).errors[0], /O pedido mínimo é R\$ 30,00/);
+});
+
+test("frete grátis e desconto na taxa", () => {
+  const free = normalizeSettings({ ...DEFAULT_SETTINGS, freeDelivery: true, feeDiscount: 50 });
+  assert.equal(feeFor(free, "ARRAIAL"), 0);
+  assert.equal(feeFor(free, "Bairro Novo"), 0);
+  assert.equal(pedido("Arraial", 3, { settings: free }).order.total, 21);
+  const desc = normalizeSettings({ ...DEFAULT_SETTINGS, feeDiscount: 10 });
+  assert.equal(feeFor(desc, "ARRAIAL"), 4.49); // 4,99 - 10% = 4,491 → 4,49
+  assert.equal(feeFor(desc, "TOMÉ"), 18);
+  assert.equal(feeFor(desc, "Bairro Novo"), 4.5);
+  assert.equal(applyFeeRules({ feeDiscount: 100 }, 7.5), 0);
+  assert.equal(applyFeeRules({ feeDiscount: 0 }, 7.5), 7.5);
+});
+
+test("servidor: lista de bairros vazia no banco usa a lista padrão; o resto fica como está", async () => {
+  const stored = { whatsapp: "5588999990000", fees: [], minOrder: 12 };
+  const t = normalizeSettings(withDefaultFees(stored));
+  assert.equal(t.fees.length, 57);
+  assert.equal(t.whatsapp, "5588999990000");
+  assert.equal(t.minOrder, 12);
+  assert.deepEqual(stored.fees, []); // não mexe no objeto salvo
+  const mine = { fees: [{ bairro: "Centro", fee: 2 }] };
+  assert.equal(withDefaultFees(mine), mine);
+  assert.equal(normalizeSettings(withDefaultFees(mine)).fees.length, 1);
+
+  // loadSettings de ponta a ponta com um banco falso.
+  const { loadSettings } = await import("../server/settings.js");
+  const fake = { query: async (q) => (q.startsWith("SELECT data") ? [{ data: stored, updated_at: "2026-12-20" }] : []) };
+  const { settings } = await loadSettings(fake);
+  assert.equal(settings.fees.length, 57);
+  assert.equal(settings.minOrder, 12);
 });

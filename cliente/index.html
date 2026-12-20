@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@1,500;1,600&family=Montserrat:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css?v=13">
+  <link rel="stylesheet" href="/style.css?v=14">
 </head>
 <body>
   <div class="app" id="app">
@@ -322,6 +322,7 @@
           <label for="f-bairro">Bairro</label>
           <select id="f-bairro" name="bairroSel"></select>
           <input id="f-bairro-other" name="bairro" class="hidden" placeholder="Digite seu bairro" maxlength="60" aria-label="Seu bairro">
+          <p class="bairro-off" id="bairroOff" role="status" hidden></p>
         </div>
         <div class="field"><label for="f-complement">Complemento ou referência <small>(opcional)</small></label><input id="f-complement" name="complement" maxlength="100" placeholder="Casa azul, perto da praça…"></div>
       </div>
@@ -411,6 +412,6 @@
   </section>
 
   <div class="toast-wrap" id="toasts" aria-live="polite"></div>
-  <script type="module" src="/app.js?v=14"></script>
+  <script type="module" src="/app.js?v=15"></script>
 </body>
 </html>

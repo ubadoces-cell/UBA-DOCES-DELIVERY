@@ -6,6 +6,23 @@ export const DAY_NAMES = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "S
 export const STATUSES = ["novo", "confirmado", "preparando", "saiu", "entregue", "cancelado"];
 export const PAYMENTS = ["pix_online", "pix", "dinheiro", "cartao"];
 
+// Bairros de Limoeiro do Norte - CE: [nome, pedido mínimo, taxa]. Todos começam ativos.
+export const FEES_CITY = "LIMOEIRO DO NORTE - CE";
+const BAIRROS = [
+  ["ANTÔNIO HOLANDA", 0, 1.99], ["AREA RURAL", 0, 0.99], ["ARRAIAL", 19.99, 4.99], ["ARRAIAL DA LAMBADA", 0, 0], ["ARRAIAL DE BAIXO", 19.99, 4.99],
+  ["BOA FÉ", 0, 2.99], ["BOM FIM", 0, 1.99], ["BOM JESUS", 0, 1.5], ["BOM JESUS DO CRUZEIRO", 0, 2.99], ["BOM NOME", 0, 3.5],
+  ["BROTALÂNDIA", 0, 1.99], ["BROTOLÂNDIA", 0, 1.99], ["CANAFISTULA", 19.99, 4.99], ["CENTRO", 0, 0.99], ["CHAPADA DO APODI", 0, 0],
+  ["CIDADE ALTA", 13, 2.99], ["CJ FLORES", 25, 9.99], ["CJ HABITAR BRASIL", 0, 0.99], ["CÓRREGO DE AREIA", 0, 5.99], ["DR JOSÉ SIMÕES", 0, 1.99],
+  ["FLORES (RUSSAS)", 0, 15.99], ["HOSPITAL REGIONAL", 19.99, 6.99], ["ILHA DE SANTA TEREZINHA", 0, 2.99], ["JENIPAPEIRO", 0, 1.99],
+  ["JOÃO XXIII", 0, 1.99], ["JUREMA", 0, 8.99], ["LAGOA DAS CARNAÚBAS", 0, 9.99], ["LIMOEIRINHO", 0, 1.99], ["LIMOEIRO ALTO", 0, 0],
+  ["LOTEAMENTO CONVIVER", 0, 0.5], ["LUÍS ALVES DE FREITAS", 0, 2.5], ["LUIZ ALVES", 0, 2.5], ["MILAGRES", 0, 0.5], ["MONSENHOR OTÁVIO", 0, 1.99],
+  ["MORROS", 0, 2.99], ["PEDRA BRANCA", 0, 4.99], ["PERIFERIA", 0, 0], ["PITOMBEIRA", 0, 1.99], ["POPULARES", 0, 1.99], ["QUIXABA", 0, 0.99],
+  ["SANTA LUZIA", 0, 2.5], ["SANTA MARIA", 0, 2.5], ["SÃO RAIMUNDO", 19.99, 7.5], ["SÍTIO DANÇAS", 19.99, 7.99], ["SÍTIO ESPINHO", 19.99, 8.99],
+  ["SÍTIO GANGORRA", 19.99, 8.99], ["SÍTIO ILHAS", 0, 2.99], ["SÍTIO MARIA DIAS", 0, 0.99], ["SÍTIO MILAGRES", 0, 0.5], ["SOBRADO", 0, 2.99],
+  ["SOCORRO", 0, 1.99], ["STO ANTÔNIO", 0, 8.99], ["TABULEIRO ALTO", 0, 0], ["TOMÉ", 0, 20], ["TRIÂNGULO", 12.99, 5.99],
+  ["VÁRZEA DO COBRA", 12.99, 7.99], ["VILA TETEU", 12.99, 4.99],
+];
+
 const item = (id, group, cobertura, recheio, price, available = true) => ({
   id, group, cobertura, recheio, price, img: `/assets/img/${id}.jpg`, available,
 });
@@ -21,9 +38,15 @@ export const DEFAULT_SETTINGS = {
   pixOnlineMin: 20,
   // A partir deste total só aceita Pix online (0 = desligado).
   onlineOnlyFrom: 0,
+  // Taxa para bairro fora da lista (só quando allowOtherBairro).
   defaultFee: 5,
   allowOtherBairro: true,
-  fees: [],
+  // Taxa por bairro: { bairro, fee, min (pedido mínimo do bairro), active }.
+  fees: BAIRROS.map(([bairro, min, fee]) => ({ bairro, fee, min, active: true })),
+  // Frete grátis em todos os bairros (vale por cima das taxas).
+  freeDelivery: false,
+  // Desconto na taxa de entrega, em % (0 = sem desconto).
+  feeDiscount: 0,
   // Entregadores próprios: { id, name, pin }. O PIN nunca sai na configuração pública.
   drivers: [],
   // getDay(): 0 = domingo. [abre, fecha] em horas cheias; null = sem delivery.
@@ -56,6 +79,12 @@ const money = (value, fallback = 0) => {
   const n = Math.round(Number(value) * 100) / 100;
   return Number.isFinite(n) && n >= 0 && n <= 10000 ? n : fallback;
 };
+const percent = (value) => {
+  const n = Math.round(Number(value) * 100) / 100;
+  return Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : 0;
+};
+// Nome do bairro para comparar: sem acento, sem diferença de maiúscula e espaço.
+export const bairroKey = (value) => text(value, 60).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const hour = (value) => {
   const n = Math.trunc(Number(value));
   return Number.isFinite(n) && n >= 0 && n <= 24 ? n : null;
@@ -89,10 +118,12 @@ export function normalizeSettings(raw) {
     }))
     .filter((m) => m.id && !seen.has(m.id) && seen.add(m.id) && groupIds.has(m.group) && m.price > 0)
     .slice(0, 100);
+  // Entradas antigas ({ bairro, fee }) viram mínimo 0 e ativo.
+  const feeKeys = new Set();
   const fees = (Array.isArray(s.fees) ? s.fees : d.fees)
-    .map((f) => ({ bairro: text(f?.bairro, 60), fee: money(f?.fee, 0) }))
-    .filter((f) => f.bairro)
-    .slice(0, 80);
+    .map((f) => ({ bairro: text(f?.bairro, 60), fee: money(f?.fee, 0), min: money(f?.min, 0), active: f?.active !== false }))
+    .filter((f) => f.bairro && !feeKeys.has(bairroKey(f.bairro)) && feeKeys.add(bairroKey(f.bairro)))
+    .slice(0, 200);
   const driverIds = new Set();
   const driverPins = new Set();
   const drivers = (Array.isArray(s.drivers) ? s.drivers : d.drivers)
@@ -124,6 +155,8 @@ export function normalizeSettings(raw) {
     defaultFee: money(s.defaultFee ?? d.defaultFee, d.defaultFee),
     allowOtherBairro: s.allowOtherBairro === undefined ? d.allowOtherBairro : Boolean(s.allowOtherBairro),
     fees,
+    freeDelivery: s.freeDelivery === undefined ? d.freeDelivery : Boolean(s.freeDelivery),
+    feeDiscount: percent(s.feeDiscount ?? d.feeDiscount),
     drivers,
     hours,
     groups,
@@ -187,12 +220,33 @@ export function storeStatus(settings, date = new Date()) {
   return { open, mode: settings.mode, today: day, closesAt: open && today ? today[1] : null, next };
 }
 
+// O bairro da lista (ativo ou não) com esse nome, sem ligar para acento e maiúscula.
+export function findBairro(settings, bairro) {
+  const wanted = bairroKey(bairro);
+  if (!wanted) return null;
+  return (settings.fees || []).find((f) => bairroKey(f.bairro) === wanted) || null;
+}
+
+// Frete grátis e desconto valem por cima de qualquer taxa.
+export function applyFeeRules(settings, fee) {
+  if (settings.freeDelivery) return 0;
+  const pct = Number(settings.feeDiscount) || 0;
+  if (pct > 0) return Math.max(0, Math.round(fee * (100 - pct)) / 100);
+  return fee;
+}
+
+// Taxa que o cliente paga; null = não entregamos nesse bairro (inativo ou fora da lista).
 export function feeFor(settings, bairro) {
-  const wanted = text(bairro, 60).toLowerCase();
-  const match = settings.fees.find((f) => f.bairro.toLowerCase() === wanted);
-  if (match) return match.fee;
+  const match = findBairro(settings, bairro);
+  if (match) return match.active === false ? null : applyFeeRules(settings, match.fee);
   if (settings.fees.length && !settings.allowOtherBairro) return null;
-  return settings.defaultFee;
+  return applyFeeRules(settings, settings.defaultFee);
+}
+
+// Pedido mínimo do bairro (0 = sem mínimo).
+export function bairroMin(settings, bairro) {
+  const match = findBairro(settings, bairro);
+  return match && match.active !== false ? match.min || 0 : 0;
 }
 
 export function paymentOptions(settings, total, pixOnline) {
@@ -261,7 +315,16 @@ export function buildOrder(settings, input, { pixOnline = false } = {}) {
     errors.push(`O pedido mínimo é R$ ${settings.minOrder.toFixed(2).replace(".", ",")}.`);
   }
   const fee = feeFor(settings, customer.bairro);
-  if (fee === null) errors.push("Ainda não entregamos nesse bairro. Chame a gente no WhatsApp.");
+  const listed = findBairro(settings, customer.bairro);
+  if (listed) customer.bairro = listed.bairro;
+  if (fee === null) {
+    errors.push(listed
+      ? `No momento não estamos entregando no bairro ${listed.bairro}. Chame a gente no WhatsApp.`
+      : "Ainda não entregamos nesse bairro. Chame a gente no WhatsApp.");
+  } else {
+    const min = bairroMin(settings, customer.bairro);
+    if (min && subtotal < min) errors.push(`No bairro ${listed.bairro} o pedido mínimo é ${brl(min)}.`);
+  }
 
   const p = body.payment && typeof body.payment === "object" ? body.payment : {};
   const total = money(subtotal + (fee || 0));
