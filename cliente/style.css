@@ -422,3 +422,22 @@ body.lock{overflow:hidden}
   .store-mascot{animation:none}
 }
 #changeKeyBox{margin-top:14px}
+
+/* localização do cliente */
+.geo{margin:4px 0 12px;border:1.5px dashed var(--p-line);border-radius:16px;background:var(--p-soft);overflow:hidden;transition:border-color .25s,background .25s}
+.geo-btn{width:100%;display:flex;align-items:center;gap:12px;padding:12px 14px;text-align:left;background:none;border:0;font:inherit;color:var(--ink);cursor:pointer}
+.geo-ic{width:40px;height:40px;flex:none;border-radius:12px;display:grid;place-items:center;font-size:20px;background:#fff;box-shadow:var(--sh1);transition:transform .3s var(--spring)}
+.geo-btn:active .geo-ic{transform:scale(.9)}
+.geo-txt{display:flex;flex-direction:column;gap:2px}
+.geo-txt b{font-size:15px;color:var(--p-deep)}
+.geo-txt small{font-size:12.5px;color:var(--muted);line-height:1.35}
+.geo.busy .geo-ic{animation:geoPulse 1s ease-in-out infinite}
+@keyframes geoPulse{50%{transform:scale(.85);opacity:.6}}
+.geo.ok{border-style:solid;border-color:var(--ok);background:var(--ok-soft)}
+.geo.ok .geo-txt b{color:var(--ok)}
+.geo.err{border-color:var(--bad);background:var(--bad-soft)}
+.geo.err .geo-txt b{color:var(--bad)}
+.geo-acts{display:flex;gap:6px;padding:0 14px 12px 66px;flex-wrap:wrap}
+.geo-acts a,.geo-acts button{font:inherit;font-size:13px;font-weight:700;color:var(--p);background:#fff;border:0;border-radius:999px;padding:6px 12px;cursor:pointer;text-decoration:none;box-shadow:var(--sh1)}
+.geo-acts #geoDel{color:var(--muted)}
+.addr-geo{display:inline-block;margin-top:2px;font-size:12px;font-weight:700;color:var(--ok)}

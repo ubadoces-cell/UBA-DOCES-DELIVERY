@@ -209,11 +209,24 @@ function closeDetail() {
   renderList();
 }
 
+// Resultado da conferência automática entre o GPS e o endereço digitado.
+function geoInfo(c) {
+  const l = c.location;
+  if (!l) return { ok: null, text: "Sem GPS: usar o endereço digitado" };
+  const k = l.check || {};
+  const onde = [k.gpsStreet, k.gpsBairro].filter(Boolean).join(", ");
+  if (k.status === "confere") return { ok: true, text: "GPS confere com o endereço" };
+  if (k.status === "bairro_confere") return { ok: true, text: `GPS no mesmo bairro${k.gpsBairro ? ` (${k.gpsBairro})` : ""}` };
+  if (k.status === "rua_diferente") return { ok: false, text: `GPS em outra rua${onde ? `: ${onde}` : ""}. Confirme com o cliente` };
+  if (k.status === "diferente") return { ok: false, text: `GPS em outro lugar${onde ? `: ${onde}` : ""}${k.gpsCity && !onde.includes(k.gpsCity) ? ` (${k.gpsCity})` : ""}. Confirme com o cliente` };
+  return { ok: true, text: "GPS marcado (não deu para conferir a rua)" };
+}
+
 function links(o) {
   const c = o.customer;
   const phone = c.phone.length <= 11 ? `55${c.phone}` : c.phone;
   return {
-    maps: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${c.street}, ${c.number}, ${c.bairro}, Limoeiro do Norte - CE`)}`,
+    maps: c.location && Number.isFinite(c.location.lat) ? `https://www.google.com/maps/dir/?api=1&destination=${c.location.lat},${c.location.lng}&travelmode=driving` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${c.street}, ${c.number}, ${c.bairro}, Limoeiro do Norte - CE`)}`,
     wa: `https://wa.me/${phone}?text=${encodeURIComponent(`Oi ${c.name.split(" ")[0]}! Aqui é ${auth.driver?.name || "o entregador"} da UBA Doces, estou a caminho com o seu pedido #${o.id} 🛵`)}`,
     tel: `tel:+${phone}`,
   };
@@ -228,12 +241,12 @@ function renderDetail(o) {
     <div class="dbody">
       <div class="box">
         <h2>${esc(c.bairro)}</h2>
-        <div class="addr">${esc(c.street)}, ${esc(c.number)}${c.complement ? `<br>${esc(c.complement)}` : ""}</div>
+        <div class="addr">${esc(c.street)}, ${esc(c.number)}${c.complement ? `<br>${esc(c.complement)}` : ""}${(() => { const g = geoInfo(c); return `<br><b style="color:${g.ok === false ? "#b86a00" : g.ok ? "#14a06a" : "#6f6787"}">${g.ok === false ? "⚠️" : "📍"} ${esc(g.text)}</b>`; })()}</div>
         ${c.reference ? `<div class="ref">📍 ${esc(c.reference)}</div>` : ""}
         <div class="ref">👤 ${esc(c.name)}</div>
       </div>
       <div class="quick">
-        <a href="${l.maps}" target="_blank" rel="noopener"><span>🗺️</span>Mapa</a>
+        <a href="${l.maps}" target="_blank" rel="noopener"><span>${c.location ? "📍" : "🗺️"}</span>${c.location ? "Ir no GPS" : "Mapa"}</a>
         <a class="wa" href="${l.wa}" target="_blank" rel="noopener"><span>💬</span>WhatsApp</a>
         <a href="${l.tel}"><span>📞</span>Ligar</a>
       </div>

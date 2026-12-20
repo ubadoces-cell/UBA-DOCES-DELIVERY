@@ -1,6 +1,6 @@
 import {
-  DAY_NAMES, DEFAULT_SETTINGS, brl, buildOrder, feeFor, normalizeSettings, paymentOptions, paymentText, storeStatus, whatsappText,
-} from "/shared/store.js?v=6";
+  DAY_NAMES, DEFAULT_SETTINGS, brl, buildOrder, cleanLocation, feeFor, mapsUrl, normalizeSettings, paymentOptions, paymentText, storeStatus, whatsappText,
+} from "/shared/store.js?v=7";
 
 // ---------- utilidades ----------
 const $ = (id) => document.getElementById(id);
@@ -379,6 +379,8 @@ function goStep(s, backwards = false) {
   });
   $("form").scrollTop = 0;
   renderFlow();
+  // Pega a localização na hora, uma vez por pedido (o celular pede a permissão sozinho).
+  if (s >= 2 && !geoAsked) { geoAsked = true; askGeo(); }
   if (s === 2) {
     const first = [...document.querySelectorAll('.step[data-step="2"] input')].find((i) => !i.value && !i.classList.contains("hidden"));
     first?.focus({ preventScroll: true });
@@ -507,8 +509,47 @@ function syncBairro() { $("f-bairro-other").classList.toggle("hidden", $("f-bair
 $("f-bairro").addEventListener("change", () => { syncBairro(); if ($("f-bairro").value === OTHER) $("f-bairro-other").focus(); renderFlow(); });
 $("f-bairro-other").addEventListener("input", renderFlow);
 
+// ---------- localização (GPS) ----------
+let myLoc = null;
+let geoAsked = false;
+function renderGeo(state, msg) {
+  const box = $("geoBox"), ok = !!myLoc && !state;
+  box.classList.toggle("ok", ok); box.classList.toggle("busy", state === "busy"); box.classList.toggle("err", state === "err");
+  $("geoActs").hidden = !ok;
+  if (state === "busy") { $("geoTitle").textContent = "Pegando sua localização…"; $("geoSub").textContent = "Se o celular perguntar, toque em Permitir."; return; }
+  if (state === "err") { $("geoTitle").textContent = "Não deu para pegar a localização"; $("geoSub").textContent = msg; return; }
+  if (ok) {
+    $("geoTitle").textContent = "Localização marcada ✓";
+    $("geoSub").textContent = myLoc.acc ? `O entregador vai direto no ponto (precisão de uns ${myLoc.acc} m).` : "O entregador vai direto no ponto.";
+    $("geoSee").href = mapsUrl({ location: myLoc });
+    return;
+  }
+  $("geoTitle").textContent = "Marcar minha localização";
+  $("geoSub").textContent = "Está no endereço da entrega? Toque aqui e o entregador chega direto na sua porta.";
+}
+function askGeo() {
+  if (!navigator.geolocation) { renderGeo("err", "Este celular não libera localização. Sem problema, o endereço já basta."); return; }
+  renderGeo("busy");
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      myLoc = cleanLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude, acc: pos.coords.accuracy });
+      renderGeo(myLoc ? "" : "err", "Tente de novo. Se não der, o endereço já basta.");
+      if (myLoc) saveMe();
+      if (step === 3) renderAddr();
+    },
+    (err) => renderGeo("err", err.code === 1
+      ? "Você não permitiu. Para liberar, toque no cadeado ao lado do endereço do site. Ou siga só com o endereço."
+      : "Tente de novo perto de uma janela. Se não der, o endereço já basta."),
+    { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 },
+  );
+}
+$("geoBtn").addEventListener("click", askGeo);
+$("geoRedo").addEventListener("click", askGeo);
+$("geoDel").addEventListener("click", () => { myLoc = null; renderGeo(); saveMe(); });
+
 function fillMe() {
   const me = load(ME_KEY, {});
+  myLoc = cleanLocation(me.location); renderGeo();
   for (const k of ["name", "phone", "street", "number"]) if (me[k]) $(`f-${k}`).value = me[k];
   const extra = [me.complement, me.reference].filter(Boolean).join(" · ");
   if (extra) $("f-complement").value = extra;
@@ -529,7 +570,7 @@ function saveMe(withPay = false) {
   const f = new FormData($("form"));
   save(ME_KEY, {
     name: $("f-name").value.trim(), phone: $("f-phone").value.trim(), street: $("f-street").value.trim(), number: $("f-number").value.trim(),
-    bairro: bairroValue(), complement: $("f-complement").value.trim(), reference: "",
+    bairro: bairroValue(), complement: $("f-complement").value.trim(), reference: "", location: myLoc,
     pay: withPay ? { method: f.get("method"), changeVia: f.get("changeVia"), changeKey: f.get("changeKey") || "" } : prev.pay,
   });
 }
@@ -584,7 +625,7 @@ function readForm() {
   return {
     customer: {
       name: f.get("name"), phone: f.get("phone"), street: f.get("street"), number: f.get("number"),
-      bairro: bairroValue(), complement: f.get("complement"), reference: "",
+      bairro: bairroValue(), complement: f.get("complement"), reference: "", location: myLoc,
     },
     items: Object.entries(cart).map(([id, qty]) => ({ id, qty })),
     payment: {
@@ -600,7 +641,7 @@ function readForm() {
 
 function renderAddr() {
   const c = readForm().customer;
-  $("addrText").innerHTML = `<b>${esc(c.street)}, ${esc(c.number)}</b>${esc(c.bairro)}${c.complement ? ` · ${esc(c.complement)}` : ""}<br>${esc(c.name)}`;
+  $("addrText").innerHTML = `<b>${esc(c.street)}, ${esc(c.number)}</b>${esc(c.bairro)}${c.complement ? ` · ${esc(c.complement)}` : ""}<br>${esc(c.name)}${c.location ? '<br><span class="addr-geo">📍 Localização marcada</span>' : ""}`;
 }
 $("noteToggle").addEventListener("click", () => { $("noteBox").hidden = false; $("noteToggle").hidden = true; $("f-notes").focus(); });
 

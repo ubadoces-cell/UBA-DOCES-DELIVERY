@@ -95,3 +95,25 @@ test("token do entregador assina e expira", async () => {
   const forged = token.replace(/^[^.]+/, Buffer.from(JSON.stringify({ d: "outro", e: Date.now() + 1e6 })).toString("base64url"));
   assert.throws(() => readDriverToken({ headers: { authorization: `Bearer ${forged}` } }), /PIN/);
 });
+
+import { compareAddress } from "../server/geocheck.js";
+import { cleanLocation, mapsUrl } from "../shared/store.js";
+
+test("GPS: limpa coordenadas e monta link do mapa pelo ponto", () => {
+  assert.equal(cleanLocation({ lat: "x", lng: 1 }), null);
+  assert.equal(cleanLocation({ lat: 0, lng: 0 }), null);
+  const l = cleanLocation({ lat: -5.1456789123, lng: -38.0987654321, acc: 12.4 });
+  assert.deepEqual(l, { lat: -5.145679, lng: -38.098765, acc: 12 });
+  assert.match(mapsUrl({ location: l }), /query=-5\.145679,-38\.098765$/);
+  assert.match(mapsUrl({ street: "Rua A", number: "1", bairro: "Centro" }), /Limoeiro/);
+});
+
+test("GPS: confere automaticamente com o endereço digitado", () => {
+  const c = { street: "Rua Cândido Olímpio de Freitas", bairro: "Centro" };
+  assert.equal(compareAddress(c, { road: "Rua Candido Olimpio de Freitas", suburb: "Centro", city: "Limoeiro do Norte" }).status, "confere");
+  assert.equal(compareAddress(c, { road: "Rua Coronel Malveira", suburb: "Centro", city: "Limoeiro do Norte" }).status, "rua_diferente");
+  assert.equal(compareAddress(c, { road: "Avenida Dom Aureliano Matos", suburb: "Luiz Alves", city: "Limoeiro do Norte" }).status, "diferente");
+  assert.equal(compareAddress(c, { suburb: "Centro", city: "Limoeiro do Norte" }).status, "bairro_confere");
+  assert.equal(compareAddress(c, { road: "Rua X", city: "Russas" }).status, "diferente");
+  assert.equal(compareAddress(c, null).status, "nao_conferido");
+});

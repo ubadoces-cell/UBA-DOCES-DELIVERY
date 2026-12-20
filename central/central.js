@@ -1,4 +1,4 @@
-import { DAY_NAMES, TIME_ZONE, brl, normalizeSettings, paymentText, storeStatus } from "/shared/store.js?v=4";
+import { DAY_NAMES, TIME_ZONE, brl, mapsUrl, normalizeSettings, paymentText, storeStatus } from "/shared/store.js?v=5";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -191,10 +191,23 @@ function pixTag(o) {
     : `<span class="tag wait">Pix aguardando</span>`;
 }
 
+// Resultado da conferência automática entre o GPS e o endereço digitado.
+function geoInfo(c) {
+  const l = c.location;
+  if (!l) return { ok: null, text: "Sem GPS: usar o endereço digitado" };
+  const k = l.check || {};
+  const onde = [k.gpsStreet, k.gpsBairro].filter(Boolean).join(", ");
+  if (k.status === "confere") return { ok: true, text: "GPS confere com o endereço" };
+  if (k.status === "bairro_confere") return { ok: true, text: `GPS no mesmo bairro${k.gpsBairro ? ` (${k.gpsBairro})` : ""}` };
+  if (k.status === "rua_diferente") return { ok: false, text: `GPS em outra rua${onde ? `: ${onde}` : ""}. Confirme com o cliente` };
+  if (k.status === "diferente") return { ok: false, text: `GPS em outro lugar${onde ? `: ${onde}` : ""}${k.gpsCity && !onde.includes(k.gpsCity) ? ` (${k.gpsCity})` : ""}. Confirme com o cliente` };
+  return { ok: true, text: "GPS marcado (não deu para conferir a rua)" };
+}
+
 function links(o) {
   const c = o.customer;
   const phone = c.phone.length <= 11 ? `55${c.phone}` : c.phone;
-  const maps = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${c.street}, ${c.number}, ${c.bairro}, Limoeiro do Norte - CE`)}`;
+  const maps = mapsUrl(c);
   return { wa: `https://wa.me/${phone}`, maps };
 }
 
@@ -226,7 +239,7 @@ function card(o) {
   return `<article class="card ${o.status}${late ? " late" : ""}">
     <div class="card-top"><b>#${o.id}</b><span class="age${late ? " warn" : ""}" title="Pedido às ${hhmm(o.createdAt)}">${ageText(o.createdAt)} · ${hhmm(o.createdAt)}</span></div>
     <div><div class="who">${esc(c.name)}</div>
-      <div class="where">${esc(c.street)}, ${esc(c.number)}${c.complement ? ` (${esc(c.complement)})` : ""} · <b>${esc(c.bairro)}</b>${c.reference ? `<br>Ref.: ${esc(c.reference)}` : ""}</div></div>
+      <div class="where">${esc(c.street)}, ${esc(c.number)}${c.complement ? ` (${esc(c.complement)})` : ""} · <b>${esc(c.bairro)}</b>${c.reference ? `<br>Ref.: ${esc(c.reference)}` : ""}${(() => { const g = geoInfo(c); return g.ok === null ? `<br><span class="tag">${esc(g.text)}</span>` : `<br><span class="tag ${g.ok ? "ok" : "wait"}">${g.ok ? "📍" : "⚠️"} ${esc(g.text)}</span>`; })()}</div></div>
     <ul class="items">${o.items.map((i) => `<li><b>${i.qty}x</b>${esc(i.name)}</li>`).join("")}</ul>
     ${o.notes ? `<div class="note">📝 ${esc(o.notes)}</div>` : ""}
     <div class="money-line"><b>${brl(o.total)}</b>${pixTag(o)}</div>
@@ -235,7 +248,7 @@ function card(o) {
     ${NEXT[o.status] ? `<button class="btn go" data-set="${NEXT[o.status]}" data-id="${o.id}">${NEXT_LABEL[o.status]}</button>` : ""}
     <div class="mini">
       <a href="${wa}" target="_blank" rel="noopener">WhatsApp</a>
-      <a href="${maps}" target="_blank" rel="noopener">Mapa</a>
+      <a href="${maps}" target="_blank" rel="noopener">${c.location ? "📍 Mapa exato" : "Mapa"}</a>
       ${pixPending ? `<button data-qr="${o.id}">Mostrar QR</button><button data-check="${o.id}">Verificar Pix</button>` : ""}
       <button data-print="${o.id}">Imprimir</button>
       <button class="x" data-set="cancelado" data-id="${o.id}" title="Cancelar pedido">Cancelar</button>
@@ -285,7 +298,7 @@ function printOrder(o) {
   const c = o.customer;
   $("printArea").innerHTML = `<h2>UBA Delivery · #${o.id}</h2><div>${hhmm(o.createdAt)} · ${new Intl.DateTimeFormat("pt-BR", { timeZone: TIME_ZONE }).format(new Date(o.createdAt))}</div><hr>
     <div class="big">${esc(c.name)}</div><div>${esc(c.phone)}</div>
-    <div>${esc(c.street)}, ${esc(c.number)}${c.complement ? ` (${esc(c.complement)})` : ""}</div><div><b>${esc(c.bairro)}</b></div>${c.reference ? `<div>Ref.: ${esc(c.reference)}</div>` : ""}<hr>
+    <div>${esc(c.street)}, ${esc(c.number)}${c.complement ? ` (${esc(c.complement)})` : ""}</div><div><b>${esc(c.bairro)}</b></div>${c.reference ? `<div>Ref.: ${esc(c.reference)}</div>` : ""}${c.location ? `<div>Localização: ${c.location.lat}, ${c.location.lng}</div>` : ""}<hr>
     ${o.items.map((i) => `<div class="r"><span>${i.qty}x ${esc(i.name)}</span><span>${brl(i.total)}</span></div>`).join("")}<hr>
     <div class="r"><span>Entrega</span><span>${brl(o.fee)}</span></div><div class="r big"><span>Total</span><span>${brl(o.total)}</span></div>
     <div>${esc(paymentText(o.payment))}${o.pix?.status === "pago" ? " · PAGO" : ""}</div>${o.notes ? `<hr><div>Obs.: ${esc(o.notes)}</div>` : ""}`;

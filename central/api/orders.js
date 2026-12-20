@@ -6,6 +6,7 @@ import { loadSettings } from "../server/settings.js";
 import { attachPix, refreshPix } from "../server/pix.js";
 import { asaasEnabled } from "../server/asaas.js";
 import { publicRow, setStatus } from "../server/orders.js";
+import { geoCheck } from "../server/geocheck.js";
 
 async function create(req, res, sql) {
   const { settings } = await loadSettings(sql);
@@ -13,6 +14,8 @@ async function create(req, res, sql) {
   if (!status.open) throw httpError(409, "A loja está fechada agora. Confira os horários de delivery.");
   const { errors, order } = buildOrder(settings, readBody(req), { pixOnline: asaasEnabled() });
   if (errors.length) return res.status(422).json({ error: errors[0], errors });
+  // Confere sozinho se o GPS do cliente bate com o endereço digitado.
+  if (order.customer.location) order.customer.location.check = await geoCheck(order.customer);
   const token = randomBytes(12).toString("base64url");
   const rows = await sql.query(`INSERT INTO delivery_orders(token,customer,items,subtotal,fee,total,payment,notes,history)
     VALUES($1,$2::jsonb,$3::jsonb,$4,$5,$6,$7::jsonb,$8,$9::jsonb) RETURNING id, created_at`, [

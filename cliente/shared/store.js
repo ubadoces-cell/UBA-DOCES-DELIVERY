@@ -201,6 +201,22 @@ export function paymentOptions(settings, total, pixOnline) {
   return { online, onlyOnline };
 }
 
+// Ponto do GPS que o cliente mandou (além do endereço digitado).
+export function cleanLocation(loc) {
+  if (!loc || typeof loc !== "object") return null;
+  const lat = Number(loc.lat), lng = Number(loc.lng), acc = Number(loc.acc);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) return null;
+  return { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6, acc: Number.isFinite(acc) && acc > 0 ? Math.round(Math.min(acc, 99999)) : null };
+}
+
+// Link do mapa: usa o ponto do GPS quando existe; senão, o endereço escrito.
+export function mapsUrl(c) {
+  if (c && c.location && Number.isFinite(c.location.lat) && Number.isFinite(c.location.lng)) {
+    return `https://www.google.com/maps/search/?api=1&query=${c.location.lat},${c.location.lng}`;
+  }
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${c.street}, ${c.number}, ${c.bairro}, Limoeiro do Norte - CE`)}`;
+}
+
 export function buildOrder(settings, input, { pixOnline = false } = {}) {
   const errors = [];
   const body = input && typeof input === "object" ? input : {};
@@ -213,6 +229,7 @@ export function buildOrder(settings, input, { pixOnline = false } = {}) {
     bairro: text(c.bairro, 60),
     complement: text(c.complement, 100),
     reference: text(c.reference, 120),
+    location: cleanLocation(c.location),
   };
   if (customer.name.length < 2) errors.push("Informe seu nome.");
   if (customer.phone.length < 10) errors.push("Informe um WhatsApp com DDD.");
@@ -304,6 +321,7 @@ export function whatsappText(order, number) {
     `Nome: ${c.name}`,
     `Endereço: ${c.street}, ${c.number}${c.complement ? ` (${c.complement})` : ""} — ${c.bairro}`,
     c.reference ? `Referência: ${c.reference}` : "",
+    c.location ? `Localização: ${mapsUrl(c)}` : "",
     order.notes ? `Obs.: ${order.notes}` : "",
   ];
   return lines.filter((l, i, a) => l !== "" || (a[i - 1] !== "" && i > 0)).join("\n").trim();
