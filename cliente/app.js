@@ -823,6 +823,16 @@ function repeatOrder(id) {
   bump(); openFlow("order");
 }
 
+// ---------- proteção das fotos (pedido do CHICABA) ----------
+// Sem menu de "salvar imagem", sem copiar texto e sem zoom de pinça/duplo toque.
+const editable = (t) => t && t.closest && t.closest("input, textarea, select, [contenteditable]");
+document.addEventListener("contextmenu", (e) => { if (!editable(e.target)) e.preventDefault(); });
+document.addEventListener("dragstart", (e) => { if (e.target.tagName === "IMG") e.preventDefault(); });
+document.addEventListener("copy", (e) => { if (!editable(e.target)) e.preventDefault(); });
+document.addEventListener("selectstart", (e) => { if (!editable(e.target)) e.preventDefault(); });
+["gesturestart", "gesturechange"].forEach((ev) => document.addEventListener(ev, (e) => e.preventDefault(), { passive: false }));
+document.addEventListener("touchmove", (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+
 // ---------- app instalável ----------
 // Pedido do CHICABA: o convite para instalar aparece logo na abertura, toda vez, até a pessoa instalar.
 let installEvt = null;

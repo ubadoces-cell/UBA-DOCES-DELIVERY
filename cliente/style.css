@@ -543,3 +543,9 @@ body.lock{overflow:hidden}
 .mg .hot{background:rgba(10,132,255,.14)!important}
 .mg .mg-target.hot{background:#dcecff!important;color:#0a60d0}
 .mg .mg-blue.hot{transform:scale(.94);filter:brightness(1.15)}
+
+/* Pedido do CHICABA: não deixar baixar, copiar nem aproximar as fotos e textos do app */
+html{touch-action:manipulation;-webkit-text-size-adjust:100%}
+body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+img{-webkit-user-drag:none;user-drag:none;-webkit-touch-callout:none;pointer-events:none}
+input,textarea,select,[contenteditable]{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}

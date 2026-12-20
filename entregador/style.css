@@ -125,3 +125,9 @@ button{cursor:pointer}
 .toast{position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top));transform:translateX(-50%);z-index:80;max-width:min(440px,calc(100% - 32px));padding:14px 18px;border-radius:14px;background:var(--card2);border:1px solid var(--line2);font-weight:700;font-size:15px;box-shadow:0 20px 50px -10px rgba(0,0,0,.7);text-align:center}
 .toast.bad{border-color:rgba(255,151,163,.5);color:var(--bad)}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* Pedido do CHICABA: sem zoom e sem copiar sem querer ao segurar o dedo */
+html{touch-action:manipulation;-webkit-text-size-adjust:100%}
+body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+img{-webkit-user-drag:none;-webkit-touch-callout:none;pointer-events:none}
+input,textarea,select,[contenteditable]{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}

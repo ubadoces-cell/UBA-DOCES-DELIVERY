@@ -561,3 +561,14 @@ async function saveSection(section, btn) {
 }
 
 if (secret) start().catch(() => logout()); else $("login").classList.remove("hidden");
+
+// Pedido do CHICABA: sem zoom de pinça, sem menu de segurar e sem copiar sem querer (campos de texto continuam normais).
+{
+  const editable = (t) => t && t.closest && t.closest("input, textarea, select, [contenteditable]");
+  document.addEventListener("contextmenu", (e) => { if (!editable(e.target)) e.preventDefault(); });
+  document.addEventListener("dragstart", (e) => { if (e.target.tagName === "IMG") e.preventDefault(); });
+  document.addEventListener("copy", (e) => { if (!editable(e.target)) e.preventDefault(); });
+  document.addEventListener("selectstart", (e) => { if (!editable(e.target)) e.preventDefault(); });
+  ["gesturestart", "gesturechange"].forEach((ev) => document.addEventListener(ev, (e) => e.preventDefault(), { passive: false }));
+  document.addEventListener("touchmove", (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+}
