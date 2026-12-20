@@ -1,0 +1,136 @@
+// API do app UBA Entregador. Login por PIN (cadastrado na Central) e token assinado de 16 h.
+import { collectInfo } from "../shared/store.js";
+import { database, ensureSchema } from "../server/database.js";
+import { driverToken, pinMatches, readDriverToken } from "../server/driver-auth.js";
+import { fail, httpError, readBody } from "../server/http.js";
+import { publicRow, setStatus } from "../server/orders.js";
+import { attachPix, refreshPix } from "../server/pix.js";
+import { asaasEnabled } from "../server/asaas.js";
+import { loadSettings } from "../server/settings.js";
+
+const ACTIVE = ["confirmado", "preparando", "saiu"];
+const AVAILABLE = ["preparando", "saiu"];
+const COLLECT_METHODS = ["pix", "dinheiro", "cartao"];
+
+// Freio simples contra chute de PIN (por instância).
+const attempts = new Map();
+function throttle(req) {
+  const ip = String(req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "?").split(",")[0].trim();
+  const now = Date.now();
+  const a = attempts.get(ip) || { n: 0, until: now + 10 * 60 * 1000 };
+  if (a.until < now) { a.n = 0; a.until = now + 10 * 60 * 1000; }
+  return { ip, a, blocked: a.n >= 8 };
+}
+
+const forDriver = (row) => ({ ...publicRow(row), collect: collectInfo(row) });
+
+async function login(req, res, sql) {
+  const t = throttle(req);
+  if (t.blocked) throw httpError(429, "Muitas tentativas. Espere alguns minutos.");
+  const pin = String(readBody(req).pin || "").replace(/\D/g, "");
+  const { settings } = await loadSettings(sql);
+  const driver = settings.drivers.find((d) => pinMatches(pin, d.pin));
+  if (!driver) {
+    t.a.n += 1; attempts.set(t.ip, t.a);
+    await new Promise((r) => setTimeout(r, 400));
+    throw httpError(401, "PIN não encontrado.");
+  }
+  attempts.delete(t.ip);
+  return res.status(200).json({ token: driverToken(driver.id), driver: { id: driver.id, name: driver.name } });
+}
+
+async function currentDriver(req, sql) {
+  const id = readDriverToken(req);
+  const { settings } = await loadSettings(sql);
+  const driver = settings.drivers.find((d) => d.id === id);
+  if (!driver) throw httpError(401, "Seu acesso foi removido. Fale com a Central.");
+  return { driver, settings };
+}
+
+async function list(req, res, sql) {
+  const { driver, settings } = await currentDriver(req, sql);
+  const rows = await sql.query(`SELECT * FROM delivery_orders
+    WHERE created_at > NOW() - INTERVAL '2 days' AND (
+      (driver_id = $1 AND status = ANY($2::text[])) OR (driver_id IS NULL AND status = ANY($3::text[]))
+    ) ORDER BY created_at ASC LIMIT 100`, [driver.id, ACTIVE, AVAILABLE]);
+  const doneToday = await sql.query(`SELECT COUNT(*)::int AS n FROM delivery_orders
+    WHERE driver_id=$1 AND status='entregue' AND updated_at > NOW() - INTERVAL '18 hours'`, [driver.id]);
+  return res.status(200).json({
+    driver: { id: driver.id, name: driver.name },
+    mine: rows.filter((r) => r.driver_id === driver.id).map(forDriver),
+    available: rows.filter((r) => !r.driver_id).map(forDriver),
+    deliveredToday: doneToday[0]?.n || 0,
+    pixOnline: asaasEnabled(),
+    storeWhatsapp: settings.whatsapp,
+    storePixKey: settings.pixKey,
+  });
+}
+
+async function act(req, res, sql) {
+  const { driver } = await currentDriver(req, sql);
+  const body = readBody(req);
+  const id = Math.trunc(Number(body.id));
+  if (!id) throw httpError(400, "Pedido inválido.");
+  const found = await sql.query(`SELECT * FROM delivery_orders WHERE id=$1`, [id]);
+  const row = found[0];
+  if (!row) throw httpError(404, "Pedido não encontrado.");
+  const mine = row.driver_id === driver.id;
+
+  if (body.action === "pegar") {
+    if (mine) return res.status(200).json({ order: forDriver(row) });
+    const taken = await sql.query(`UPDATE delivery_orders SET driver_id=$2, updated_at=NOW()
+      WHERE id=$1 AND driver_id IS NULL AND status = ANY($3::text[]) RETURNING *`, [id, driver.id, AVAILABLE]);
+    if (!taken[0]) throw httpError(409, "Outro entregador já pegou esse pedido.");
+    return res.status(200).json({ order: forDriver(taken[0]) });
+  }
+
+  if (!mine) throw httpError(403, "Esse pedido não está com você.");
+  if (!ACTIVE.includes(row.status)) throw httpError(409, "Esse pedido já foi finalizado.");
+
+  if (body.action === "saiu") {
+    const updated = row.status === "saiu" ? row : await setStatus(sql, id, "saiu");
+    return res.status(200).json({ order: forDriver(updated) });
+  }
+  if (body.action === "verificarPix") {
+    return res.status(200).json({ order: forDriver(await refreshPix(sql, row, 0)) });
+  }
+  if (body.action === "gerarPix") {
+    if (!asaasEnabled()) throw httpError(409, "Pix automático desligado. Use a chave Pix da UBA.");
+    if (row.pix?.status === "pago") return res.status(200).json({ order: forDriver(row) });
+    if (!row.pix) await attachPix(sql, id, Number(row.total));
+    const fresh = await sql.query(`SELECT * FROM delivery_orders WHERE id=$1`, [id]);
+    if (!fresh[0]?.pix) throw httpError(502, "Não deu pra gerar o QR agora. Use a chave Pix da UBA.");
+    return res.status(200).json({ order: forDriver(fresh[0]) });
+  }
+  if (body.action === "entregue") {
+    const info = collectInfo(row);
+    let collected;
+    if (info.kind === "pago") {
+      collected = { method: row.payment?.method === "pix_online" ? "pix_online" : "pix_qr", amount: Number(row.total), note: "", at: new Date().toISOString(), by: driver.id };
+    } else {
+      const c = body.collected && typeof body.collected === "object" ? body.collected : {};
+      const method = COLLECT_METHODS.includes(c.method) ? c.method : null;
+      const amount = Math.round(Number(c.amount) * 100) / 100;
+      if (!method) throw httpError(422, "Diga como o cliente pagou.");
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 10000) throw httpError(422, "Diga quanto recebeu.");
+      collected = { method, amount, note: String(c.note || "").slice(0, 200), at: new Date().toISOString(), by: driver.id };
+    }
+    const updated = await setStatus(sql, id, "entregue", ", collected=$3::jsonb", [JSON.stringify(collected)]);
+    return res.status(200).json({ order: forDriver(updated) });
+  }
+  throw httpError(400, "Ação inválida.");
+}
+
+export default async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store");
+  try {
+    const sql = database();
+    await ensureSchema(sql);
+    if (req.method === "POST") return await login(req, res, sql);
+    if (req.method === "GET") return await list(req, res, sql);
+    if (req.method === "PATCH") return await act(req, res, sql);
+    throw httpError(405, "Método não permitido.");
+  } catch (error) {
+    return fail(res, error, "Não foi possível falar com a Central.");
+  }
+}

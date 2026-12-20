@@ -24,6 +24,8 @@ export const DEFAULT_SETTINGS = {
   defaultFee: 5,
   allowOtherBairro: true,
   fees: [],
+  // Entregadores próprios: { id, name, pin }. O PIN nunca sai na configuração pública.
+  drivers: [],
   // getDay(): 0 = domingo. [abre, fecha] em horas cheias; null = sem delivery.
   hours: { 0: null, 1: null, 2: [18, 22], 3: [16, 22], 4: [18, 22], 5: [18, 22], 6: [15, 22] },
   groups: [
@@ -91,6 +93,25 @@ export function normalizeSettings(raw) {
     .map((f) => ({ bairro: text(f?.bairro, 60), fee: money(f?.fee, 0) }))
     .filter((f) => f.bairro)
     .slice(0, 80);
+  const driverIds = new Set();
+  const driverPins = new Set();
+  const drivers = (Array.isArray(s.drivers) ? s.drivers : d.drivers)
+    .map((x, i) => {
+      const name = text(x?.name, 40);
+      const slug = text(x?.id, 40).toLowerCase().replace(/[^a-z0-9-]/g, "")
+        || name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
+        || `entregador-${i + 1}`;
+      return { id: slug.slice(0, 40), name, pin: String(x?.pin ?? "").replace(/\D/g, "") };
+    })
+    .filter((x) => x.name && /^\d{4,8}$/.test(x.pin))
+    .map((x) => {
+      let id = x.id; let n = 2;
+      while (driverIds.has(id)) id = `${x.id}-${n++}`;
+      driverIds.add(id);
+      return { ...x, id };
+    })
+    .filter((x) => !driverPins.has(x.pin) && driverPins.add(x.pin))
+    .slice(0, 30);
   return {
     whatsapp: String(s.whatsapp ?? d.whatsapp).replace(/\D/g, "").slice(0, 15),
     pixKey: text(s.pixKey ?? d.pixKey, 120),
@@ -103,10 +124,38 @@ export function normalizeSettings(raw) {
     defaultFee: money(s.defaultFee ?? d.defaultFee, d.defaultFee),
     allowOtherBairro: s.allowOtherBairro === undefined ? d.allowOtherBairro : Boolean(s.allowOtherBairro),
     fees,
+    drivers,
     hours,
     groups,
     menu,
   };
+}
+
+// Configuração que pode ir para o navegador de qualquer um: entregadores sem PIN.
+export function publicSettings(settings) {
+  return { ...settings, drivers: (settings.drivers || []).map(({ id, name }) => ({ id, name })) };
+}
+
+// O que o entregador precisa cobrar na porta, em palavras simples.
+export function collectInfo(order) {
+  const p = order?.payment || {};
+  const total = Number(order?.total || 0);
+  const pixPaid = order?.pix?.status === "pago";
+  if (p.method === "pix_online" || pixPaid) {
+    return pixPaid
+      ? { kind: "pago", amount: 0, text: "JÁ PAGO no Pix ✓" }
+      : { kind: "pix_pendente", amount: total, text: `Pix pelo site ainda não caiu · cobrar ${brl(total)}` };
+  }
+  if (p.method === "pix") return { kind: "pix", amount: total, text: `Cobrar ${brl(total)} no Pix` };
+  if (p.method === "cartao") return { kind: "cartao", amount: total, text: `Cobrar ${brl(total)} no cartão` };
+  if (p.method === "dinheiro") {
+    if (!p.changeFor) return { kind: "dinheiro", amount: total, text: `Cobrar ${brl(total)} em dinheiro · sem troco` };
+    if (p.changeVia === "pix") {
+      return { kind: "dinheiro", amount: total, text: `Cobrar ${brl(total)} em dinheiro · troco ${brl(p.change)} no Pix para ${p.changeKey}` };
+    }
+    return { kind: "dinheiro", amount: total, text: `Cobrar ${brl(total)} em dinheiro · levar troco de ${brl(p.change)}` };
+  }
+  return { kind: "outro", amount: total, text: `Cobrar ${brl(total)}` };
 }
 
 // Hora local de Limoeiro do Norte (sem horário de verão).

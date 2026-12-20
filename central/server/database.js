@@ -41,6 +41,8 @@ export function ensureSchema(sql) {
       )`, []);
       await sql.query(`ALTER TABLE delivery_orders ADD COLUMN IF NOT EXISTS pix JSONB`, []);
       await sql.query(`ALTER TABLE delivery_orders ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ`, []);
+      await sql.query(`ALTER TABLE delivery_orders ADD COLUMN IF NOT EXISTS driver_id TEXT`, []);
+      await sql.query(`ALTER TABLE delivery_orders ADD COLUMN IF NOT EXISTS collected JSONB`, []);
       await sql.query(`CREATE INDEX IF NOT EXISTS delivery_orders_pix_idx ON delivery_orders((pix->>'qrId'))`, []);
       await sql.query(`CREATE INDEX IF NOT EXISTS delivery_orders_created_idx ON delivery_orders(created_at DESC)`, []);
     })().catch((error) => { schemaReady = null; throw error; });

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>UBA Entregador</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#0b0717">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="UBA Entregador">
+  <meta name="application-name" content="UBA Entregador">
+  <link rel="icon" href="/assets/img/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest?v=1">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css?v=1">
+</head>
+<body>
+  <div class="app">
+    <!-- LOGIN -->
+    <main class="login hidden" id="login">
+      <img class="login-logo" src="/assets/img/logo.png" alt="UBA Doces" width="150" height="114">
+      <h1>Entregador</h1>
+      <p class="muted">Digite o seu PIN</p>
+      <div class="dots" id="dots" aria-live="polite" aria-label="PIN digitado"></div>
+      <p class="err" id="loginErr" role="alert"></p>
+      <div class="keypad" id="keypad">
+        <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button>
+        <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button>
+        <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button>
+        <button data-k="del" class="soft" aria-label="Apagar">⌫</button><button data-k="0">0</button>
+        <button data-k="ok" class="go" id="pinGo" aria-label="Entrar">Entrar</button>
+      </div>
+    </main>
+
+    <!-- LISTA -->
+    <main class="hidden" id="home">
+      <header class="hdr">
+        <div class="me"><img src="/assets/img/logo.png" alt="" width="44" height="34"><div><b id="meName">…</b><span id="meStat">…</span></div></div>
+        <button class="ghost" id="logout">Sair</button>
+      </header>
+      <div class="sound hidden" id="soundBar"><span>🔔 Ative o som para ouvir entrega nova</span><button id="soundOn">Ativar</button></div>
+      <nav class="tabs" role="tablist">
+        <button role="tab" data-tab="mine" class="on" aria-selected="true">Minhas <em id="cMine">0</em></button>
+        <button role="tab" data-tab="available" aria-selected="false">Disponíveis <em id="cAvail">0</em></button>
+      </nav>
+      <section class="list" id="list" aria-live="polite"></section>
+      <p class="updated muted" id="updated"></p>
+    </main>
+
+    <!-- DETALHE -->
+    <main class="hidden" id="detail"></main>
+  </div>
+
+  <!-- COBRAR / FINALIZAR -->
+  <div class="sheet hidden" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <div class="sheet-in" id="sheetIn"></div>
+  </div>
+
+  <div class="toast hidden" id="toast" role="status"></div>
+  <script type="module" src="/app.js?v=1"></script>
+</body>
+</html>

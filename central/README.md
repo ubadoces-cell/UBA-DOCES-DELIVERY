@@ -57,3 +57,14 @@ npm test
 ## Próximos passos possíveis
 
 - Cupom de desconto para quem pedir pelo app.
+
+## Entregadores (app UBA Entregador)
+
+- Cadastre cada motoboy em **Entregadores** (nome + PIN de 4 a 8 números, um PIN por pessoa) e salve.
+- Em cada pedido do quadro, escolha o entregador no campo "Entregador". O entregador também pode **pegar** sozinho pedidos que estão sendo separados ou em rota e ainda não têm entregador.
+- O app do motoboy fica na pasta `entregador/` deste repositório e conversa com esta API em `/api/driver`:
+  - `POST {pin}` → token assinado (16 h). Usa `DELIVERY_DRIVER_SECRET` se existir, senão `DELIVERY_ADMIN_SECRET`.
+  - `GET` → entregas do entregador + disponíveis.
+  - `PATCH {id, action}` com `pegar`, `saiu`, `gerarPix` (QR do Asaas na porta), `verificarPix` e `entregue` (com `collected: {method, amount}` quando não foi Pix já pago).
+- O que foi recebido na porta aparece em "Finalizados hoje" (ex.: "Recebido R$ 50,00 · dinheiro · Zé").
+- Os PINs nunca saem na configuração pública (`GET /api/config` sem senha).

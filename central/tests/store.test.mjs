@@ -67,3 +67,31 @@ test("dinheiro pergunta troco", () => {
   assert.equal(ok.order.payment.change, 8);
   assert.equal(ok.order.payment.changeVia, "dinheiro");
 });
+
+test("entregadores: PIN válido, sem repetir, e PIN fora da config pública", async () => {
+  const { publicSettings } = await import("../shared/store.js");
+  const t = normalizeSettings({ ...DEFAULT_SETTINGS, drivers: [
+    { name: "Zé", pin: "1234" }, { name: "Zé", pin: "5678" }, { name: "Curto", pin: "12" }, { name: "Repetido", pin: "1234" },
+  ] });
+  assert.deepEqual(t.drivers.map((d) => d.id), ["ze", "ze-2"]);
+  assert.ok(publicSettings(t).drivers.every((d) => !("pin" in d)));
+});
+
+test("o que o entregador cobra na porta", async () => {
+  const { collectInfo } = await import("../shared/store.js");
+  const base = { customer, items: [{ id: "chocolate_doce", qty: 2 }] };
+  const troco = buildOrder(s, { ...base, payment: { method: "dinheiro", needsChange: true, changeFor: 50 } }).order;
+  assert.equal(collectInfo(troco).text, "Cobrar R$ 19,00 em dinheiro · levar troco de R$ 31,00");
+  const pago = { total: 30, payment: { method: "pix_online" }, pix: { status: "pago" } };
+  assert.equal(collectInfo(pago).kind, "pago");
+  assert.match(collectInfo({ total: 30, payment: { method: "cartao" } }).text, /cartão/);
+});
+
+test("token do entregador assina e expira", async () => {
+  process.env.DELIVERY_ADMIN_SECRET = "segredo";
+  const { driverToken, readDriverToken } = await import("../server/driver-auth.js");
+  const token = driverToken("ze");
+  assert.equal(readDriverToken({ headers: { authorization: `Bearer ${token}` } }), "ze");
+  const forged = token.replace(/^[^.]+/, Buffer.from(JSON.stringify({ d: "outro", e: Date.now() + 1e6 })).toString("base64url"));
+  assert.throws(() => readDriverToken({ headers: { authorization: `Bearer ${forged}` } }), /PIN/);
+});

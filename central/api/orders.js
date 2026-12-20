@@ -5,23 +5,7 @@ import { fail, httpError, isAdmin, readBody } from "../server/http.js";
 import { loadSettings } from "../server/settings.js";
 import { attachPix, refreshPix } from "../server/pix.js";
 import { asaasEnabled } from "../server/asaas.js";
-
-const publicRow = (r) => ({
-  id: r.id,
-  status: r.status,
-  customer: r.customer,
-  items: r.items,
-  subtotal: Number(r.subtotal),
-  fee: Number(r.fee),
-  total: Number(r.total),
-  payment: r.payment,
-  notes: r.notes,
-  history: r.history,
-  pix: r.pix ? { status: r.pix.status, payload: r.pix.payload, image: r.pix.image, value: r.pix.value, paidAt: r.pix.paidAt || null } : null,
-  paidAt: r.paid_at || null,
-  createdAt: r.created_at,
-  updatedAt: r.updated_at,
-});
+import { publicRow, setStatus } from "../server/orders.js";
 
 async function create(req, res, sql) {
   const { settings } = await loadSettings(sql);
@@ -62,12 +46,20 @@ async function update(req, res, sql) {
     if (!found[0]) throw httpError(404, "Pedido não encontrado.");
     return res.status(200).json({ order: publicRow(await refreshPix(sql, found[0], 0)) });
   }
+  if (body.action === "atribuir") {
+    const driverId = body.driverId ? String(body.driverId) : null;
+    if (driverId) {
+      const { settings } = await loadSettings(sql);
+      if (!settings.drivers.some((d) => d.id === driverId)) throw httpError(400, "Entregador não encontrado.");
+    }
+    const rows = await sql.query(`UPDATE delivery_orders SET driver_id=$2, updated_at=NOW() WHERE id=$1 RETURNING *`, [id, driverId]);
+    if (!rows[0]) throw httpError(404, "Pedido não encontrado.");
+    return res.status(200).json({ order: publicRow(rows[0]) });
+  }
   if (!STATUSES.includes(body.status) || !id) throw httpError(400, "Pedido ou status inválido.");
-  const rows = await sql.query(`UPDATE delivery_orders SET status=$2, updated_at=NOW(),
-    history = history || jsonb_build_array(jsonb_build_object('status',$2::text,'at',NOW()))
-    WHERE id=$1 RETURNING *`, [id, body.status]);
-  if (!rows[0]) throw httpError(404, "Pedido não encontrado.");
-  return res.status(200).json({ order: publicRow(rows[0]) });
+  const row = await setStatus(sql, id, body.status);
+  if (!row) throw httpError(404, "Pedido não encontrado.");
+  return res.status(200).json({ order: publicRow(row) });
 }
 
 export default async function handler(req, res) {

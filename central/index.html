@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@1,600&family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css?v=4">
+  <link rel="stylesheet" href="/style.css?v=5">
 </head>
 <body>
   <!-- Entrar -->
@@ -51,6 +51,7 @@
         <button data-view="cardapio"><span class="ic">🍫</span>Cardápio</button>
         <button data-view="loja"><span class="ic">🛵</span>Loja e entrega</button>
         <button data-view="horarios"><span class="ic">🕒</span>Horários</button>
+        <button data-view="entregadores"><span class="ic">🏍️</span>Entregadores</button>
         <button data-view="pix"><span class="ic">💠</span>Pix pelo site<em id="navPix" class="dot hidden"></em></button>
       </nav>
 
@@ -130,6 +131,17 @@
         <div class="savebar"><span class="saved" id="ok-horarios"></span><button class="btn" data-save="horarios">Salvar horários</button></div>
       </section>
 
+      <!-- ENTREGADORES -->
+      <section class="view hidden" id="view-entregadores">
+        <header class="head"><div><h1>Entregadores</h1><p class="muted">Cada motoboy entra no app UBA Entregador com o próprio PIN.</p></div></header>
+        <div class="panel">
+          <table class="fees drivers"><thead><tr><th>Nome</th><th>PIN (4 a 8 números)</th><th></th></tr></thead><tbody id="drivers"></tbody></table>
+          <button class="ghost-sm" id="addDriver" type="button">+ Adicionar entregador</button>
+          <p class="hint">Na tela de Pedidos, escolha o entregador de cada pedido. O entregador também pode pegar sozinho os pedidos que estão sendo separados.</p>
+        </div>
+        <div class="savebar"><span class="saved" id="ok-entregadores"></span><button class="btn" data-save="entregadores">Salvar entregadores</button></div>
+      </section>
+
       <!-- PIX -->
       <section class="view hidden" id="view-pix">
         <header class="head"><div><h1>Pix pelo site</h1><p class="muted">O cliente paga pelo QR Code e o pedido fica "PIX PAGO ✓" sozinho.</p></div></header>
@@ -148,6 +160,6 @@
   </div>
 
   <div id="printArea" class="print-only"></div>
-  <script type="module" src="/central.js?v=4"></script>
+  <script type="module" src="/central.js?v=5"></script>
 </body>
 </html>

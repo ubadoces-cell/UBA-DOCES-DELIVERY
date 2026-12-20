@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, normalizeSettings, storeStatus } from "../shared/store.js";
+import { DEFAULT_SETTINGS, normalizeSettings, publicSettings, storeStatus } from "../shared/store.js";
 import { database } from "../server/database.js";
 import { fail, httpError, isAdmin, readBody } from "../server/http.js";
 import { loadSettings, saveSettings } from "../server/settings.js";
@@ -10,10 +10,13 @@ export default async function handler(req, res) {
     if (req.method === "GET") {
       try {
         const { settings, updatedAt } = await loadSettings(database());
-        return res.status(200).json({ settings, status: storeStatus(settings), updatedAt, database: true, pixOnline: asaasEnabled() });
+        return res.status(200).json({
+          settings: isAdmin(req) ? settings : publicSettings(settings),
+          status: storeStatus(settings), updatedAt, database: true, pixOnline: asaasEnabled(),
+        });
       } catch (error) {
         console.error(error);
-        const settings = normalizeSettings(DEFAULT_SETTINGS);
+        const settings = publicSettings(normalizeSettings(DEFAULT_SETTINGS));
         return res.status(200).json({ settings, status: storeStatus(settings), updatedAt: null, database: false });
       }
     }

@@ -1,0 +1,11 @@
+{
+  "name": "uba-delivery-entregador",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "UBA Entregador: app do motoboy da UBA Doces. Os dados e a API ficam na UBA Delivery Central.",
+  "scripts": {
+    "dev": "node scripts/dev.mjs"
+  },
+  "engines": { "node": ">=22" }
+}

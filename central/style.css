@@ -285,3 +285,11 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
   .store-mode{flex:1 1 auto;min-width:0}
   .store-mode button{padding:8px 2px;font-size:11.5px}
 }
+
+/* Entregador no card */
+.drv{display:flex;align-items:center;gap:8px;margin:2px 0 0;padding:6px 10px;border:1px dashed var(--edge);border-radius:10px;font-size:13px;color:var(--muted)}
+.drv.set{border-style:solid;border-color:var(--accent-line);background:var(--accent-tint);color:var(--text)}
+.drv select{flex:1;min-width:0;background:transparent;border:none;color:inherit;font:inherit;font-weight:600;padding:2px 0;outline:none;cursor:pointer}
+.drv select option{background:#160f2b;color:#f5f2fc}
+.got{color:var(--ok);font-weight:600}
+.fees.drivers td:nth-child(2),.fees.drivers th:nth-child(2){width:200px;white-space:nowrap}

@@ -198,6 +198,26 @@ function links(o) {
   return { wa: `https://wa.me/${phone}`, maps };
 }
 
+function driverName(id) { return settings?.drivers?.find((d) => d.id === id)?.name || ""; }
+
+function driverSelect(o) {
+  const drivers = settings?.drivers || [];
+  if (!drivers.length || ["entregue", "cancelado"].includes(o.status)) return "";
+  const known = !o.driverId || drivers.some((d) => d.id === o.driverId);
+  return `<label class="drv${o.driverId ? " set" : ""}"><span>🏍️</span><select data-driver="${o.id}" aria-label="Entregador do pedido #${o.id}">
+    <option value="">Entregador: —</option>
+    ${drivers.map((d) => `<option value="${esc(d.id)}"${d.id === o.driverId ? " selected" : ""}>${esc(d.name)}</option>`).join("")}
+    ${known ? "" : `<option value="${esc(o.driverId)}" selected>(removido)</option>`}
+  </select></label>`;
+}
+
+function collectedText(o) {
+  const c = o.collected;
+  if (!c) return "";
+  const how = { pix_online: "Pix pelo site", pix_qr: "Pix (QR na entrega)", pix: "Pix", dinheiro: "dinheiro", cartao: "cartão" }[c.method] || c.method;
+  return `Recebido ${brl(c.amount)} · ${how}${c.by ? ` · ${esc(driverName(c.by) || c.by)}` : ""}`;
+}
+
 function card(o) {
   const c = o.customer;
   const late = o.status === "novo" && minutesSince(o.createdAt) >= LATE_MIN;
@@ -211,6 +231,7 @@ function card(o) {
     ${o.notes ? `<div class="note">📝 ${esc(o.notes)}</div>` : ""}
     <div class="money-line"><b>${brl(o.total)}</b>${pixTag(o)}</div>
     <div class="pay">${esc(paymentText(o.payment))}${o.fee ? ` · entrega ${brl(o.fee)}` : ""}</div>
+    ${driverSelect(o)}
     ${NEXT[o.status] ? `<button class="btn go" data-set="${NEXT[o.status]}" data-id="${o.id}">${NEXT_LABEL[o.status]}</button>` : ""}
     <div class="mini">
       <a href="${wa}" target="_blank" rel="noopener">WhatsApp</a>
@@ -228,7 +249,7 @@ function renderFinished() {
     .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
   $("finished").innerHTML = `<div class="frow h"><span>Pedido</span><span>Hora</span><span>Cliente</span><span>Pagamento</span><span>Total</span><span>Situação</span></div>`
     + (list.length ? list.map((o) => `<div class="frow"><b>#${o.id}</b><span>${hhmm(o.createdAt)}</span><span>${esc(o.customer.name)} · ${esc(o.customer.bairro)}</span>
-      <span class="muted">${esc(paymentText(o.payment))}</span><b>${brl(o.total)}</b>
+      <span class="muted">${esc(paymentText(o.payment))}${o.collected ? `<br><span class="got">${collectedText(o)}</span>` : ""}</span><b>${brl(o.total)}</b>
       <span><span class="tag ${o.status === "entregue" ? "ok" : "bad"}">${STATUS_LABEL[o.status]}</span> ${o.pix?.status === "pago" ? '<span class="tag ok">Pix ✓</span>' : ""}</span></div>`).join("")
       : `<div class="frow"><span class="muted" style="grid-column:1/-1;text-align:center;padding:16px">Nenhum pedido finalizado hoje ainda.</span></div>`);
 }
@@ -316,6 +337,18 @@ document.addEventListener("click", async (e) => {
   if (e.target.closest(".del")) e.target.closest("tr").remove();
 });
 
+document.addEventListener("change", async (e) => {
+  const sel = e.target.closest("[data-driver]");
+  if (!sel) return;
+  const id = Number(sel.dataset.driver);
+  sel.disabled = true;
+  try {
+    const { order } = await api("/api/orders", { method: "PATCH", body: JSON.stringify({ id, action: "atribuir", driverId: sel.value || null }) });
+    orders = orders.map((o) => (o.id === order.id ? order : o)); renderOrders();
+    toast(order.driverId ? `#${id} com ${driverName(order.driverId)} 🏍️` : `#${id} sem entregador`);
+  } catch (error) { toast(error.message, true); renderOrders(); }
+});
+
 // ---------- telas ----------
 function showView(view) {
   document.querySelectorAll(".nav [data-view]").forEach((b) => b.classList.toggle("on", b.dataset.view === view));
@@ -325,7 +358,8 @@ function showView(view) {
 
 // ---------- loja ----------
 async function loadConfig() {
-  const data = await fetch("/api/config", { cache: "no-store" }).then((r) => r.json());
+  // Com a senha, a configuração vem completa (inclusive os PINs dos entregadores).
+  const data = await api("/api/config");
   settings = normalizeSettings(data.settings);
   pixOnline = Boolean(data.pixOnline);
   dbOnline = Boolean(data.database);
@@ -370,6 +404,16 @@ $("addFee").addEventListener("click", () => {
   $("fees").lastElementChild.querySelector("input").focus();
 });
 
+function driverRow(d = { id: "", name: "", pin: "" }) {
+  return `<tr data-id="${esc(d.id)}"><td><input data-k="name" maxlength="40" placeholder="Nome do entregador" value="${esc(d.name)}"></td>
+    <td><input data-k="pin" inputmode="numeric" maxlength="8" placeholder="Ex.: 4821" value="${esc(d.pin)}" autocomplete="off"></td>
+    <td><button type="button" class="del" aria-label="Tirar entregador">×</button></td></tr>`;
+}
+$("addDriver").addEventListener("click", () => {
+  $("drivers").insertAdjacentHTML("beforeend", driverRow());
+  $("drivers").lastElementChild.querySelector("input").focus();
+});
+
 const HOUR_OPTS = Array.from({ length: 25 }, (_, h) => h);
 function hourSelect(k, value) {
   return `<select data-k="${k}" aria-label="${k === "open" ? "Abre" : "Fecha"}">${HOUR_OPTS.map((h) => `<option value="${h}"${h === value ? " selected" : ""}>${k === "open" ? "Abre" : "Fecha"} ${String(h).padStart(2, "0")}h</option>`).join("")}</select>`;
@@ -396,6 +440,9 @@ function renderSettings() {
   $("c-min").value = settings.minOrder ? num(settings.minOrder) : "";
   $("c-other").checked = settings.allowOtherBairro;
   $("fees").innerHTML = settings.fees.map(feeRow).join("");
+
+  // Entregadores
+  $("drivers").innerHTML = (settings.drivers || []).map(driverRow).join("");
 
   // Horários
   $("hours").innerHTML = [2, 3, 4, 5, 6, 0, 1].map((d) => {
@@ -461,6 +508,19 @@ function sectionBody(section) {
       hours[row.dataset.day] = on ? [o, c] : null;
     }
     return { hours };
+  }
+  if (section === "entregadores") {
+    const pins = new Set();
+    const drivers = [...document.querySelectorAll("#drivers tr")].map((r) => ({
+      id: r.dataset.id || "", name: r.querySelector('[data-k="name"]').value.trim(), pin: r.querySelector('[data-k="pin"]').value.replace(/\D/g, ""),
+    })).filter((d) => d.name || d.pin);
+    for (const d of drivers) {
+      if (!d.name) throw new Error("Falta o nome de um entregador.");
+      if (!/^\d{4,8}$/.test(d.pin)) throw new Error(`${d.name}: o PIN precisa ter de 4 a 8 números.`);
+      if (pins.has(d.pin)) throw new Error(`O PIN ${d.pin} está repetido. Cada entregador precisa de um PIN diferente.`);
+      pins.add(d.pin);
+    }
+    return { drivers };
   }
   if (section === "pix") return { pixOnlineMin: parseNum($("c-pixmin").value), onlineOnlyFrom: parseNum($("c-only").value) };
   return {};
