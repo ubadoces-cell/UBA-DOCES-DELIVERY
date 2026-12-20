@@ -273,8 +273,9 @@ function hideSheet(sheet, scrim) {
   setTimeout(() => { sheet.hidden = true; scrim.hidden = true; if ($("flow").hidden) document.body.classList.remove("lock"); }, reduced() ? 0 : 340);
 }
 document.querySelectorAll("[data-close-item]").forEach((b) => b.addEventListener("click", () => hideSheet($("itemSheet"), $("itemScrim"))));
-$("itemScrim").addEventListener("click", () => hideSheet($("itemSheet"), $("itemScrim")));
-$("infoScrim").addEventListener("click", () => hideSheet($("sheet-info"), $("infoScrim")));
+// Regra do CHICABA: janelas não fecham com um clique fora, só pelo X/botões ou dois cliques rápidos fora.
+$("itemScrim").addEventListener("dblclick", () => hideSheet($("itemSheet"), $("itemScrim")));
+$("infoScrim").addEventListener("dblclick", () => hideSheet($("sheet-info"), $("infoScrim")));
 document.querySelectorAll("[data-close-info]").forEach((b) => b.addEventListener("click", () => hideSheet($("sheet-info"), $("infoScrim"))));
 const openInfo = () => showSheet($("sheet-info"), $("infoScrim"));
 

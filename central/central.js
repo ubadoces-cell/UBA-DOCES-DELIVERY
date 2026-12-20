@@ -263,7 +263,8 @@ function showQr(o) {
     <div class="qr-state">Aguardando pagamento…</div><p class="hint">Esta tela confirma sozinha quando o Pix cair.</p></div>`;
   document.body.append(el);
   const stop = () => { clearInterval(t); el.remove(); };
-  el.addEventListener("click", (e) => { if (e.target === el || e.target.closest(".close")) stop(); });
+  el.addEventListener("click", (e) => { if (e.target.closest(".close")) stop(); });
+  el.addEventListener("dblclick", (e) => { if (e.target === el) stop(); }); // fora: só dois cliques
   const t = setInterval(async () => {
     try {
       const { order } = await api("/api/orders", { method: "PATCH", body: JSON.stringify({ id: o.id, action: "verificarPix" }) });

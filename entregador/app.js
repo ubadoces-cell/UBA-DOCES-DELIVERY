@@ -263,7 +263,7 @@ async function saiu(id) {
 
 // ---------- cobrar e finalizar ----------
 function closeSheet() { clearInterval(pixTimer); $("sheet").classList.add("hidden"); }
-$("sheet").addEventListener("click", (e) => { if (e.target === $("sheet")) closeSheet(); });
+$("sheet").addEventListener("dblclick", (e) => { if (e.target === $("sheet")) closeSheet(); }); // fora: só dois cliques
 
 function openCollect(o) {
   $("sheet").classList.remove("hidden");
