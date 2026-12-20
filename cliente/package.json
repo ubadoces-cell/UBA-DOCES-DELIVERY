@@ -1,0 +1,11 @@
+{
+  "name": "uba-delivery-cliente",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "UBA Delivery Cliente: onde o cliente faz o pedido. Os dados e a API ficam na UBA Delivery Central.",
+  "scripts": {
+    "dev": "node scripts/dev.mjs"
+  },
+  "engines": { "node": ">=22" }
+}

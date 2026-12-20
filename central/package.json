@@ -1,0 +1,20 @@
+{
+  "name": "uba-delivery-central",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "UBA Delivery Central: painel de pedidos, cardápio e loja, com o banco e a API do UBA Delivery.",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.0.2"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.3.0"
+  }
+}

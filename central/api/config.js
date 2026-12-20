@@ -1,0 +1,29 @@
+import { DEFAULT_SETTINGS, normalizeSettings, storeStatus } from "../shared/store.js";
+import { database } from "../server/database.js";
+import { fail, httpError, isAdmin, readBody } from "../server/http.js";
+import { loadSettings, saveSettings } from "../server/settings.js";
+import { asaasEnabled } from "../server/asaas.js";
+
+export default async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store");
+  try {
+    if (req.method === "GET") {
+      try {
+        const { settings, updatedAt } = await loadSettings(database());
+        return res.status(200).json({ settings, status: storeStatus(settings), updatedAt, database: true, pixOnline: asaasEnabled() });
+      } catch (error) {
+        console.error(error);
+        const settings = normalizeSettings(DEFAULT_SETTINGS);
+        return res.status(200).json({ settings, status: storeStatus(settings), updatedAt: null, database: false });
+      }
+    }
+    if (req.method !== "PUT") throw httpError(405, "Método não permitido.");
+    if (!isAdmin(req)) throw httpError(401, "Senha do painel incorreta.");
+    const sql = database();
+    const current = await loadSettings(sql);
+    const saved = await saveSettings(sql, { ...current.settings, ...readBody(req) });
+    return res.status(200).json({ ...saved, status: storeStatus(saved.settings), database: true });
+  } catch (error) {
+    return fail(res, error, "Não foi possível acessar as configurações.");
+  }
+}

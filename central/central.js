@@ -1,0 +1,489 @@
+import { DAY_NAMES, TIME_ZONE, brl, normalizeSettings, paymentText, storeStatus } from "/shared/store.js?v=4";
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const KEY = "uba-delivery-painel";
+const SOUND_KEY = "uba-delivery-som";
+
+const COLS = [
+  { id: "novo", title: "Novos", empty: "Nenhum pedido novo." },
+  { id: "confirmado", title: "Confirmados", empty: "Nada confirmado esperando." },
+  { id: "preparando", title: "Separando", empty: "Nada sendo separado." },
+  { id: "saiu", title: "Em rota", empty: "Ninguém na rua agora." },
+];
+const NEXT = { novo: "confirmado", confirmado: "preparando", preparando: "saiu", saiu: "entregue" };
+const NEXT_LABEL = { novo: "✓ Aceitar pedido", confirmado: "Começar a separar", preparando: "🛵 Saiu pra entrega", saiu: "✓ Entregue" };
+const STATUS_LABEL = { novo: "Novo", confirmado: "Confirmado", preparando: "Separando", saiu: "Em rota", entregue: "Entregue", cancelado: "Cancelado" };
+const LATE_MIN = 10;
+
+let secret = localStorage.getItem(KEY) || "";
+let orders = [];
+let board = "ativos";
+let mobileCol = "novo";
+let settings = null;
+let pixOnline = false;
+let dbOnline = true;
+let known = null;
+let soundOn = false;
+let audio = null;
+let timers = [];
+
+// ---------- utilidades ----------
+async function api(path, options = {}) {
+  const r = await fetch(path, {
+    ...options, cache: "no-store",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${secret}`, ...(options.headers || {}) },
+  });
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401) { logout(); throw new Error(data.error || "Senha incorreta."); }
+  if (!r.ok) throw new Error(data.error || "Algo deu errado.");
+  return data;
+}
+
+function toast(msg, bad = false) {
+  const t = document.createElement("div");
+  t.className = `toast${bad ? " bad" : ""}`; t.textContent = msg; document.body.append(t);
+  setTimeout(() => t.remove(), 3000);
+}
+
+const dayKey = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE }).format(new Date(d));
+const hhmm = (d) => new Intl.DateTimeFormat("pt-BR", { timeZone: TIME_ZONE, hour: "2-digit", minute: "2-digit" }).format(new Date(d));
+const minutesSince = (d) => Math.max(0, Math.floor((Date.now() - new Date(d).getTime()) / 60000));
+function ageText(d) {
+  const m = minutesSince(d);
+  if (m < 1) return "agora";
+  if (m < 60) return `há ${m} min`;
+  const h = Math.floor(m / 60);
+  return `há ${h}h${String(m % 60).padStart(2, "0")}`;
+}
+const num = (v) => (v === "" || v == null ? "" : Number(v).toFixed(2).replace(".", ","));
+const parseNum = (v) => Number(String(v || "0").replace(/\s/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".")) || 0;
+
+// ---------- entrar / sair ----------
+function logout() {
+  localStorage.removeItem(KEY); secret = "";
+  timers.forEach(clearInterval); timers = [];
+  $("app").classList.add("hidden"); $("login").classList.remove("hidden");
+}
+$("logout").addEventListener("click", logout);
+
+$("loginForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  secret = $("pwd").value.trim();
+  $("loginErr").classList.add("hidden");
+  try {
+    await api("/api/orders?days=1");
+    localStorage.setItem(KEY, secret);
+    start();
+  } catch (error) {
+    $("loginErr").textContent = error.message; $("loginErr").classList.remove("hidden");
+    $("login").classList.remove("hidden");
+  }
+});
+
+async function start() {
+  $("login").classList.add("hidden"); $("app").classList.remove("hidden");
+  syncSoundBar();
+  await Promise.all([loadOrders(), loadConfig()]);
+  timers.forEach(clearInterval);
+  timers = [
+    setInterval(loadOrders, 10000),
+    setInterval(() => { renderOrders(); if (settings) renderStore(); }, 30000),
+  ];
+}
+
+// ---------- som e avisos ----------
+function syncSoundBar() { $("soundBar").classList.toggle("hidden", soundOn); }
+$("soundOn").addEventListener("click", async () => {
+  soundOn = true;
+  try { audio = audio || new AudioContext(); await audio.resume(); beep(); } catch { /* sem áudio */ }
+  if ("Notification" in window && Notification.permission === "default") await Notification.requestPermission();
+  localStorage.setItem(SOUND_KEY, "1");
+  syncSoundBar();
+  toast("Som e avisos ligados");
+});
+// O navegador só libera som depois de um toque: reativa no primeiro clique se já foi ligado antes.
+if (localStorage.getItem(SOUND_KEY)) {
+  document.addEventListener("pointerdown", () => {
+    if (soundOn) return;
+    soundOn = true;
+    try { audio = audio || new AudioContext(); audio.resume(); } catch { /* sem áudio */ }
+    syncSoundBar();
+  }, { once: true });
+}
+
+function beep(notes = [880, 1175, 1568]) {
+  if (!audio) return;
+  const t = audio.currentTime;
+  notes.forEach((f, i) => {
+    const d = i * 0.22;
+    const o = audio.createOscillator(); const g = audio.createGain();
+    o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.4, t + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.2);
+    o.connect(g).connect(audio.destination); o.start(t + d); o.stop(t + d + 0.22);
+  });
+}
+
+function alertNew(fresh) {
+  document.title = `(${fresh.length}) Pedido novo! · UBA Central`;
+  setTimeout(() => { document.title = "UBA Delivery Central"; }, 20000);
+  if (soundOn) { beep(); setTimeout(() => beep(), 900); }
+  if ("Notification" in window && Notification.permission === "granted") {
+    for (const o of fresh) new Notification(`Pedido novo #${o.id}`, { body: `${o.customer.name} · ${o.customer.bairro} · ${brl(o.total)}`, icon: "/assets/img/logo.png" });
+  }
+  if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+  toast(fresh.length === 1 ? `Pedido novo #${fresh[0].id}!` : `${fresh.length} pedidos novos!`);
+}
+
+// ---------- pedidos ----------
+async function loadOrders() {
+  try {
+    const data = await api("/api/orders?days=3");
+    const ids = new Set(data.orders.map((o) => o.id));
+    if (known) {
+      const fresh = data.orders.filter((o) => !known.has(o.id) && o.status === "novo");
+      if (fresh.length) alertNew(fresh);
+      const wasPending = new Set(orders.filter((o) => o.pix && o.pix.status !== "pago").map((o) => o.id));
+      const nowPaid = data.orders.filter((o) => wasPending.has(o.id) && o.pix?.status === "pago");
+      if (nowPaid.length) { if (soundOn) beep([1046, 1318]); toast(`Pix do pedido #${nowPaid[0].id} chegou ✓`); }
+    }
+    known = ids;
+    orders = data.orders;
+    renderOrders();
+  } catch (error) { console.warn(error); }
+}
+
+function renderKpis() {
+  const today = dayKey(Date.now());
+  const todays = orders.filter((o) => dayKey(o.createdAt) === today && o.status !== "cancelado");
+  const money = todays.reduce((s, o) => s + o.total, 0);
+  const waiting = orders.filter((o) => o.status === "novo").length;
+  $("kNew").textContent = waiting;
+  $("kToday").textContent = todays.length;
+  $("kMoney").textContent = brl(money);
+  $("kAvg").textContent = brl(todays.length ? money / todays.length : 0);
+  $("navNew").textContent = waiting;
+  $("navNew").classList.toggle("hidden", !waiting);
+  $("clock").textContent = new Intl.DateTimeFormat("pt-BR", { timeZone: TIME_ZONE, weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }).format(new Date());
+}
+
+function renderOrders() {
+  renderKpis();
+  document.querySelectorAll("#modeSeg button").forEach((b) => b.classList.toggle("on", b.dataset.board === board));
+  $("board").classList.toggle("hidden", board !== "ativos");
+  $("colTabs").classList.toggle("hidden", board !== "ativos");
+  $("finished").classList.toggle("hidden", board !== "finalizados");
+  if (board === "finalizados") return renderFinished();
+
+  const byCol = Object.fromEntries(COLS.map((c) => [c.id, []]));
+  for (const o of orders) if (byCol[o.status]) byCol[o.status].push(o);
+  for (const list of Object.values(byCol)) list.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+  $("colTabs").innerHTML = COLS.map((c) => `<button data-col="${c.id}" class="${c.id === mobileCol ? "on" : ""}">${c.title}<b>${byCol[c.id].length}</b></button>`).join("");
+  $("board").innerHTML = COLS.map((c) => `<div class="col${c.id === mobileCol ? " show" : ""}" data-col="${c.id}">
+    <div class="col-head"><b>${c.title}</b><span>${byCol[c.id].length}</span></div>
+    <div class="cards">${byCol[c.id].length ? byCol[c.id].map(card).join("") : `<div class="col-empty">${c.empty}</div>`}</div></div>`).join("");
+}
+
+function pixTag(o) {
+  if (!o.pix) return "";
+  return o.pix.status === "pago"
+    ? `<span class="tag ok">PIX PAGO ✓${o.pix.paidAt ? ` ${hhmm(o.pix.paidAt)}` : ""}</span>`
+    : `<span class="tag wait">Pix aguardando</span>`;
+}
+
+function links(o) {
+  const c = o.customer;
+  const phone = c.phone.length <= 11 ? `55${c.phone}` : c.phone;
+  const maps = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${c.street}, ${c.number}, ${c.bairro}, Limoeiro do Norte - CE`)}`;
+  return { wa: `https://wa.me/${phone}`, maps };
+}
+
+function card(o) {
+  const c = o.customer;
+  const late = o.status === "novo" && minutesSince(o.createdAt) >= LATE_MIN;
+  const { wa, maps } = links(o);
+  const pixPending = o.pix && o.pix.status !== "pago";
+  return `<article class="card ${o.status}${late ? " late" : ""}">
+    <div class="card-top"><b>#${o.id}</b><span class="age${late ? " warn" : ""}" title="Pedido às ${hhmm(o.createdAt)}">${ageText(o.createdAt)} · ${hhmm(o.createdAt)}</span></div>
+    <div><div class="who">${esc(c.name)}</div>
+      <div class="where">${esc(c.street)}, ${esc(c.number)}${c.complement ? ` (${esc(c.complement)})` : ""} · <b>${esc(c.bairro)}</b>${c.reference ? `<br>Ref.: ${esc(c.reference)}` : ""}</div></div>
+    <ul class="items">${o.items.map((i) => `<li><b>${i.qty}x</b>${esc(i.name)}</li>`).join("")}</ul>
+    ${o.notes ? `<div class="note">📝 ${esc(o.notes)}</div>` : ""}
+    <div class="money-line"><b>${brl(o.total)}</b>${pixTag(o)}</div>
+    <div class="pay">${esc(paymentText(o.payment))}${o.fee ? ` · entrega ${brl(o.fee)}` : ""}</div>
+    ${NEXT[o.status] ? `<button class="btn go" data-set="${NEXT[o.status]}" data-id="${o.id}">${NEXT_LABEL[o.status]}</button>` : ""}
+    <div class="mini">
+      <a href="${wa}" target="_blank" rel="noopener">WhatsApp</a>
+      <a href="${maps}" target="_blank" rel="noopener">Mapa</a>
+      ${pixPending ? `<button data-qr="${o.id}">Mostrar QR</button><button data-check="${o.id}">Verificar Pix</button>` : ""}
+      <button data-print="${o.id}">Imprimir</button>
+      <button class="x" data-set="cancelado" data-id="${o.id}" title="Cancelar pedido">Cancelar</button>
+    </div>
+  </article>`;
+}
+
+function renderFinished() {
+  const today = dayKey(Date.now());
+  const list = orders.filter((o) => ["entregue", "cancelado"].includes(o.status) && dayKey(o.createdAt) === today)
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  $("finished").innerHTML = `<div class="frow h"><span>Pedido</span><span>Hora</span><span>Cliente</span><span>Pagamento</span><span>Total</span><span>Situação</span></div>`
+    + (list.length ? list.map((o) => `<div class="frow"><b>#${o.id}</b><span>${hhmm(o.createdAt)}</span><span>${esc(o.customer.name)} · ${esc(o.customer.bairro)}</span>
+      <span class="muted">${esc(paymentText(o.payment))}</span><b>${brl(o.total)}</b>
+      <span><span class="tag ${o.status === "entregue" ? "ok" : "bad"}">${STATUS_LABEL[o.status]}</span> ${o.pix?.status === "pago" ? '<span class="tag ok">Pix ✓</span>' : ""}</span></div>`).join("")
+      : `<div class="frow"><span class="muted" style="grid-column:1/-1;text-align:center;padding:16px">Nenhum pedido finalizado hoje ainda.</span></div>`);
+}
+
+function showQr(o) {
+  const el = document.createElement("div");
+  el.className = "modal";
+  el.innerHTML = `<div class="modal-in"><button class="close" aria-label="Fechar">×</button>
+    <h2>Pedido #${o.id}</h2><div class="muted">${esc(o.customer.name)} · <b style="color:var(--text)">${brl(o.total)}</b></div>
+    ${o.pix.image ? `<img src="data:image/png;base64,${o.pix.image}" alt="QR Code Pix">` : ""}
+    <div class="qr-state">Aguardando pagamento…</div><p class="hint">Esta tela confirma sozinha quando o Pix cair.</p></div>`;
+  document.body.append(el);
+  const stop = () => { clearInterval(t); el.remove(); };
+  el.addEventListener("click", (e) => { if (e.target === el || e.target.closest(".close")) stop(); });
+  const t = setInterval(async () => {
+    try {
+      const { order } = await api("/api/orders", { method: "PATCH", body: JSON.stringify({ id: o.id, action: "verificarPix" }) });
+      if (order.pix?.status === "pago") {
+        el.querySelector(".modal-in").classList.add("paid");
+        el.querySelector(".qr-state").textContent = "PIX PAGO ✓";
+        el.querySelector(".hint").textContent = "Pode entregar!";
+        el.querySelector("img")?.remove();
+        if (soundOn) beep([1046, 1318]);
+        orders = orders.map((x) => (x.id === order.id ? order : x)); renderOrders();
+        clearInterval(t);
+      }
+    } catch { /* tenta de novo */ }
+  }, 4000);
+}
+
+function printOrder(o) {
+  const c = o.customer;
+  $("printArea").innerHTML = `<h2>UBA Delivery · #${o.id}</h2><div>${hhmm(o.createdAt)} · ${new Intl.DateTimeFormat("pt-BR", { timeZone: TIME_ZONE }).format(new Date(o.createdAt))}</div><hr>
+    <div class="big">${esc(c.name)}</div><div>${esc(c.phone)}</div>
+    <div>${esc(c.street)}, ${esc(c.number)}${c.complement ? ` (${esc(c.complement)})` : ""}</div><div><b>${esc(c.bairro)}</b></div>${c.reference ? `<div>Ref.: ${esc(c.reference)}</div>` : ""}<hr>
+    ${o.items.map((i) => `<div class="r"><span>${i.qty}x ${esc(i.name)}</span><span>${brl(i.total)}</span></div>`).join("")}<hr>
+    <div class="r"><span>Entrega</span><span>${brl(o.fee)}</span></div><div class="r big"><span>Total</span><span>${brl(o.total)}</span></div>
+    <div>${esc(paymentText(o.payment))}${o.pix?.status === "pago" ? " · PAGO" : ""}</div>${o.notes ? `<hr><div>Obs.: ${esc(o.notes)}</div>` : ""}`;
+  window.print();
+}
+
+async function setStatus(btn, id, status) {
+  btn.disabled = true;
+  try {
+    const { order } = await api("/api/orders", { method: "PATCH", body: JSON.stringify({ id, status }) });
+    orders = orders.map((o) => (o.id === order.id ? order : o));
+    if (status !== "cancelado" && status !== "entregue" && window.matchMedia("(max-width:1023px)").matches) mobileCol = status;
+    renderOrders();
+    toast(status === "cancelado" ? `Pedido #${id} cancelado` : `#${id}: ${STATUS_LABEL[status]}`);
+  } catch (error) { toast(error.message, true); btn.disabled = false; }
+}
+
+document.addEventListener("click", async (e) => {
+  const nav = e.target.closest("[data-view]");
+  if (nav) { showView(nav.dataset.view); return; }
+  const bm = e.target.closest("[data-board]");
+  if (bm) { board = bm.dataset.board; renderOrders(); return; }
+  const col = e.target.closest("#colTabs [data-col]");
+  if (col) { mobileCol = col.dataset.col; renderOrders(); return; }
+  const mode = e.target.closest("[data-mode]");
+  if (mode) { saveMode(mode.dataset.mode); return; }
+  const q = e.target.closest("[data-qr]");
+  if (q) { const o = orders.find((x) => x.id === Number(q.dataset.qr)); if (o?.pix) showQr(o); return; }
+  const pr = e.target.closest("[data-print]");
+  if (pr) { const o = orders.find((x) => x.id === Number(pr.dataset.print)); if (o) printOrder(o); return; }
+  const ck = e.target.closest("[data-check]");
+  if (ck) {
+    ck.disabled = true; ck.textContent = "Conferindo…";
+    try {
+      const { order } = await api("/api/orders", { method: "PATCH", body: JSON.stringify({ id: Number(ck.dataset.check), action: "verificarPix" }) });
+      orders = orders.map((o) => (o.id === order.id ? order : o)); renderOrders();
+      toast(order.pix?.status === "pago" ? `Pix do #${order.id} chegou ✓` : "O Pix ainda não chegou.", order.pix?.status !== "pago");
+    } catch (error) { toast(error.message, true); renderOrders(); }
+    return;
+  }
+  const s = e.target.closest("[data-set]");
+  if (s) {
+    const id = Number(s.dataset.id);
+    if (s.dataset.set === "cancelado" && !confirm(`Cancelar o pedido #${id}?`)) return;
+    setStatus(s, id, s.dataset.set);
+    return;
+  }
+  const save = e.target.closest("[data-save]");
+  if (save) { saveSection(save.dataset.save, save); return; }
+  if (e.target.closest(".del")) e.target.closest("tr").remove();
+});
+
+// ---------- telas ----------
+function showView(view) {
+  document.querySelectorAll(".nav [data-view]").forEach((b) => b.classList.toggle("on", b.dataset.view === view));
+  document.querySelectorAll(".view").forEach((v) => v.classList.toggle("hidden", v.id !== `view-${view}`));
+  window.scrollTo(0, 0);
+}
+
+// ---------- loja ----------
+async function loadConfig() {
+  const data = await fetch("/api/config", { cache: "no-store" }).then((r) => r.json());
+  settings = normalizeSettings(data.settings);
+  pixOnline = Boolean(data.pixOnline);
+  dbOnline = Boolean(data.database);
+  if (!dbOnline) toast("Banco de dados desligado: as alterações não vão salvar.", true);
+  renderStore(); renderSettings();
+}
+
+function renderStore() {
+  const st = storeStatus(settings);
+  $("storeBox").classList.toggle("open", st.open);
+  $("storeState").textContent = st.open ? "Loja ABERTA" : "Loja FECHADA";
+  let why;
+  if (settings.mode === "aberto") why = "Aberta na mão (ignora horário)";
+  else if (settings.mode === "fechado") why = "Fechada na mão";
+  else if (st.open) why = `Automático · fecha às ${st.closesAt}h`;
+  else why = st.next ? `Automático · abre ${st.next.label} às ${st.next.opens}h` : "Automático";
+  $("storeWhy").textContent = why;
+  document.querySelectorAll("[data-mode]").forEach((b) => {
+    b.classList.toggle("on", b.dataset.mode === settings.mode);
+    b.setAttribute("aria-checked", String(b.dataset.mode === settings.mode));
+  });
+}
+
+async function saveMode(mode) {
+  if (mode === settings.mode) return;
+  const prev = settings.mode;
+  settings.mode = mode; renderStore();
+  try {
+    const data = await api("/api/config", { method: "PUT", body: JSON.stringify({ mode }) });
+    settings = normalizeSettings(data.settings); renderStore();
+    toast(mode === "fechado" ? "Loja fechada: ninguém consegue pedir agora" : mode === "aberto" ? "Loja aberta agora" : "Loja no automático");
+  } catch (error) { settings.mode = prev; renderStore(); toast(error.message, true); }
+}
+
+function feeRow(f = { bairro: "", fee: "" }) {
+  return `<tr><td><input data-k="bairro" placeholder="Nome do bairro" value="${esc(f.bairro)}"></td>
+    <td><div class="money"><span>R$</span><input data-k="fee" inputmode="decimal" value="${esc(num(f.fee))}"></div></td>
+    <td><button type="button" class="del" aria-label="Tirar bairro">×</button></td></tr>`;
+}
+$("addFee").addEventListener("click", () => {
+  $("fees").insertAdjacentHTML("beforeend", feeRow());
+  $("fees").lastElementChild.querySelector("input").focus();
+});
+
+const HOUR_OPTS = Array.from({ length: 25 }, (_, h) => h);
+function hourSelect(k, value) {
+  return `<select data-k="${k}" aria-label="${k === "open" ? "Abre" : "Fecha"}">${HOUR_OPTS.map((h) => `<option value="${h}"${h === value ? " selected" : ""}>${k === "open" ? "Abre" : "Fecha"} ${String(h).padStart(2, "0")}h</option>`).join("")}</select>`;
+}
+
+function renderSettings() {
+  // Cardápio
+  $("menuList").innerHTML = settings.groups.map((g) => {
+    const items = settings.menu.filter((m) => m.group === g.id);
+    if (!items.length) return "";
+    return `<div class="group-title">${esc(g.title)}</div>` + items.map((m) => `<div class="mrow${m.available ? "" : " off"}" data-id="${m.id}">
+      <img src="${esc(m.img)}" alt="">
+      <div><b>${esc(m.cobertura)}</b><small>recheio de ${esc(m.recheio.toLowerCase())}</small></div>
+      <div class="money"><span>R$</span><input data-k="price" inputmode="decimal" value="${esc(num(m.price))}" aria-label="Preço"></div>
+      <label class="avail"><span class="switch"><input type="checkbox" data-k="available" ${m.available ? "checked" : ""}><i></i></span><span class="lbl">${m.available ? "Tem" : "Esgotado"}</span></label>
+    </div>`).join("");
+  }).join("");
+
+  // Loja e entrega
+  $("c-wa").value = settings.whatsapp;
+  $("c-pix").value = settings.pixKey;
+  $("c-notice").value = settings.notice;
+  $("c-fee").value = num(settings.defaultFee);
+  $("c-min").value = settings.minOrder ? num(settings.minOrder) : "";
+  $("c-other").checked = settings.allowOtherBairro;
+  $("fees").innerHTML = settings.fees.map(feeRow).join("");
+
+  // Horários
+  $("hours").innerHTML = [2, 3, 4, 5, 6, 0, 1].map((d) => {
+    const h = settings.hours[d];
+    return `<div class="hrow${h ? "" : " closed"}" data-day="${d}"><b>${DAY_NAMES[d]}</b>
+      <label class="avail"><span class="switch"><input type="checkbox" data-k="on" ${h ? "checked" : ""}><i></i></span><span class="lbl">${h ? "Tem delivery" : "Sem delivery"}</span></label>
+      ${hourSelect("open", h ? h[0] : 18)}${hourSelect("close", h ? h[1] : 22)}</div>`;
+  }).join("");
+
+  // Pix
+  $("c-pixmin").value = num(settings.pixOnlineMin);
+  $("c-only").value = settings.onlineOnlyFrom ? num(settings.onlineOnlyFrom) : "";
+  $("asaasState").className = `asaas ${pixOnline ? "on" : "off"}`;
+  $("asaasState").innerHTML = pixOnline
+    ? `<span class="big">✅</span><div><b>Asaas conectado</b><span>Pedidos com Pix pelo site geram QR Code e confirmam sozinhos.</span></div>`
+    : `<span class="big">⏳</span><div><b>Asaas ainda não conectado</b><span>Enquanto isso, todos os pedidos são pagos na entrega. Os valores abaixo já ficam salvos.</span></div>`;
+  $("navPix").classList.toggle("hidden", pixOnline);
+}
+
+// Atualiza rótulos dos interruptores na hora
+document.addEventListener("change", (e) => {
+  const sw = e.target.closest('.mrow [data-k="available"]');
+  if (sw) {
+    const row = sw.closest(".mrow");
+    row.classList.toggle("off", !sw.checked);
+    row.querySelector(".lbl").textContent = sw.checked ? "Tem" : "Esgotado";
+  }
+  const on = e.target.closest('.hrow [data-k="on"]');
+  if (on) {
+    const row = on.closest(".hrow");
+    row.classList.toggle("closed", !on.checked);
+    row.querySelector(".lbl").textContent = on.checked ? "Tem delivery" : "Sem delivery";
+  }
+});
+
+function sectionBody(section) {
+  if (section === "cardapio") {
+    return {
+      menu: settings.menu.map((m) => {
+        const row = document.querySelector(`.mrow[data-id="${m.id}"]`);
+        if (!row) return m;
+        return { ...m, price: parseNum(row.querySelector('[data-k="price"]').value), available: row.querySelector('[data-k="available"]').checked };
+      }),
+    };
+  }
+  if (section === "loja") {
+    const fees = [...document.querySelectorAll("#fees tr")].map((r) => ({
+      bairro: r.querySelector('[data-k="bairro"]').value.trim(), fee: parseNum(r.querySelector('[data-k="fee"]').value),
+    })).filter((f) => f.bairro);
+    return {
+      whatsapp: $("c-wa").value.replace(/\D/g, "").replace(/^(?!55)(\d{10,11})$/, "55$1"),
+      pixKey: $("c-pix").value, notice: $("c-notice").value,
+      defaultFee: parseNum($("c-fee").value), minOrder: parseNum($("c-min").value),
+      allowOtherBairro: $("c-other").checked, fees,
+    };
+  }
+  if (section === "horarios") {
+    const hours = {};
+    for (const row of document.querySelectorAll(".hrow")) {
+      const on = row.querySelector('[data-k="on"]').checked;
+      const o = Number(row.querySelector('[data-k="open"]').value); const c = Number(row.querySelector('[data-k="close"]').value);
+      if (on && c <= o) throw new Error(`${DAY_NAMES[row.dataset.day]}: o horário de fechar precisa ser depois do de abrir.`);
+      hours[row.dataset.day] = on ? [o, c] : null;
+    }
+    return { hours };
+  }
+  if (section === "pix") return { pixOnlineMin: parseNum($("c-pixmin").value), onlineOnlyFrom: parseNum($("c-only").value) };
+  return {};
+}
+
+async function saveSection(section, btn) {
+  const ok = $(`ok-${section}`);
+  ok.textContent = ""; ok.classList.remove("bad");
+  let body;
+  try { body = sectionBody(section); } catch (error) { ok.textContent = error.message; ok.classList.add("bad"); return; }
+  const label = btn.textContent;
+  btn.disabled = true; btn.textContent = "Salvando…";
+  try {
+    const data = await api("/api/config", { method: "PUT", body: JSON.stringify(body) });
+    settings = normalizeSettings(data.settings);
+    renderStore(); renderSettings();
+    ok.textContent = `✓ Salvo às ${hhmm(Date.now())}`;
+    toast("Alterações salvas ✓");
+  } catch (error) {
+    ok.textContent = error.message; ok.classList.add("bad");
+  } finally {
+    btn.disabled = false; btn.textContent = label;
+  }
+}
+
+if (secret) start().catch(() => logout()); else $("login").classList.remove("hidden");

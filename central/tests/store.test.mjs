@@ -1,0 +1,69 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DEFAULT_SETTINGS, buildOrder, feeFor, normalizeSettings, storeStatus, whatsappText } from "../shared/store.js";
+
+const s = normalizeSettings(DEFAULT_SETTINGS);
+const customer = { name: "Ana", phone: "(88) 9 9999-0000", street: "Rua A", number: "10", bairro: "Centro" };
+
+test("recalcula preços no servidor e ignora preço enviado", () => {
+  const { errors, order } = buildOrder(s, { customer, items: [{ id: "pistache_nutella", qty: 2, price: 0.01 }, { id: "chocolate_doce", qty: 1 }], payment: { method: "pix" } });
+  assert.deepEqual(errors, []);
+  assert.equal(order.subtotal, 25);
+  assert.equal(order.fee, 5);
+  assert.equal(order.total, 30);
+});
+
+test("recusa sabor esgotado, carrinho vazio e troco menor", () => {
+  assert.match(buildOrder(s, { customer, items: [{ id: "caramelo_doce", qty: 1 }], payment: { method: "pix" } }).errors[0], /esgotado/);
+  assert.match(buildOrder(s, { customer, items: [], payment: { method: "pix" } }).errors[0], /vazio/);
+  const r = buildOrder(s, { customer, items: [{ id: "chocolate_doce", qty: 1 }], payment: { method: "dinheiro", needsChange: true, changeFor: 10 } });
+  assert.match(r.errors[0], /troco/);
+});
+
+test("taxa por bairro e bloqueio de bairro fora da lista", () => {
+  const t = normalizeSettings({ ...DEFAULT_SETTINGS, fees: [{ bairro: "Centro", fee: 3 }], allowOtherBairro: false });
+  assert.equal(feeFor(t, "centro"), 3);
+  assert.equal(feeFor(t, "Outro"), null);
+});
+
+test("horário de Limoeiro (UTC-3)", () => {
+  // Terça 2026-12-22 19:00 em Fortaleza = 22:00 UTC
+  assert.equal(storeStatus(s, new Date("2026-12-22T22:00:00Z")).open, true);
+  // Terça 17:59 local: fechado, abre hoje 18h
+  const st = storeStatus(s, new Date("2026-12-22T20:59:00Z"));
+  assert.equal(st.open, false); assert.equal(st.next.label, "hoje"); assert.equal(st.next.opens, 18);
+  // Domingo: fechado, abre terça
+  const dom = storeStatus(s, new Date("2026-12-20T15:00:00Z"));
+  assert.equal(dom.open, false); assert.equal(dom.next.label, "terça");
+  assert.equal(storeStatus({ ...s, mode: "fechado" }, new Date("2026-12-22T22:00:00Z")).open, false);
+});
+
+test("mensagem do WhatsApp", () => {
+  const { order } = buildOrder(s, { customer, items: [{ id: "chocolate_doce", qty: 3 }], payment: { method: "dinheiro", needsChange: true, changeFor: 50, changeVia: "pix" } });
+  const msg = whatsappText(order, 7);
+  assert.match(msg, /Pedido UBA Delivery #7/);
+  assert.match(msg, /3x Chocolate 50% Cacau \+ Doce de leite/);
+  assert.match(msg, /troco p\/ R\$ 50,00 = R\$ 24,00 no Pix \(88999990000\)/);
+});
+
+test("Pix pelo site só a partir de R$ 20 e com Asaas ligado", () => {
+  const small = { customer, items: [{ id: "chocolate_doce", qty: 1 }], payment: { method: "pix_online" } };
+  assert.match(buildOrder(s, small, { pixOnline: true }).errors[0], /a partir de R\$ 20,00/);
+  const big = { customer, items: [{ id: "chocolate_doce", qty: 3 }], payment: { method: "pix_online" } };
+  assert.deepEqual(buildOrder(s, big, { pixOnline: true }).errors, []);
+  assert.match(buildOrder(s, big, { pixOnline: false }).errors[0], /indisponível/);
+  const only = normalizeSettings({ ...DEFAULT_SETTINGS, onlineOnlyFrom: 50 });
+  const huge = { customer, items: [{ id: "chocolate_doce", qty: 8 }], payment: { method: "dinheiro", needsChange: false } };
+  assert.match(buildOrder(only, huge, { pixOnline: true }).errors[0], /pagos pelo Pix do site/);
+  assert.deepEqual(buildOrder(only, huge, { pixOnline: false }).errors, []);
+});
+
+test("dinheiro pergunta troco", () => {
+  const base = { customer, items: [{ id: "chocolate_doce", qty: 1 }] };
+  assert.match(buildOrder(s, { ...base, payment: { method: "dinheiro" } }).errors[0], /precisar de troco/);
+  assert.match(buildOrder(s, { ...base, payment: { method: "dinheiro", needsChange: true } }).errors[0], /para quanto/);
+  const ok = buildOrder(s, { ...base, payment: { method: "dinheiro", needsChange: true, changeFor: 20 } });
+  assert.deepEqual(ok.errors, []);
+  assert.equal(ok.order.payment.change, 8);
+  assert.equal(ok.order.payment.changeVia, "dinheiro");
+});

@@ -1,0 +1,49 @@
+import { neon } from "@neondatabase/serverless";
+
+// Banco exclusivo do UBA Delivery. Não compartilha tabelas nem credenciais
+// com UBA Controles, Link Perfil ou Revendedores.
+let override = null;
+// Só para testes locais (scripts/dev.mjs): troca o Neon por um Postgres em memória.
+export function useDatabaseForDev(sql) { override = sql; }
+
+export function database() {
+  if (override) return override;
+  const url = String(process.env.DELIVERY_DATABASE_URL || process.env.DATABASE_URL || "").trim();
+  if (!url) {
+    throw Object.assign(new Error("Banco do UBA Delivery não configurado."), { statusCode: 503 });
+  }
+  return neon(url);
+}
+
+let schemaReady = null;
+export function ensureSchema(sql) {
+  if (!schemaReady) {
+    schemaReady = (async () => {
+      await sql.query(`CREATE TABLE IF NOT EXISTS delivery_settings (
+        id INTEGER PRIMARY KEY,
+        data JSONB NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`, []);
+      await sql.query(`CREATE TABLE IF NOT EXISTS delivery_orders (
+        id SERIAL PRIMARY KEY,
+        token TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'novo',
+        customer JSONB NOT NULL,
+        items JSONB NOT NULL,
+        subtotal NUMERIC(10,2) NOT NULL,
+        fee NUMERIC(10,2) NOT NULL,
+        total NUMERIC(10,2) NOT NULL,
+        payment JSONB NOT NULL,
+        notes TEXT NOT NULL DEFAULT '',
+        history JSONB NOT NULL DEFAULT '[]'::jsonb,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`, []);
+      await sql.query(`ALTER TABLE delivery_orders ADD COLUMN IF NOT EXISTS pix JSONB`, []);
+      await sql.query(`ALTER TABLE delivery_orders ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ`, []);
+      await sql.query(`CREATE INDEX IF NOT EXISTS delivery_orders_pix_idx ON delivery_orders((pix->>'qrId'))`, []);
+      await sql.query(`CREATE INDEX IF NOT EXISTS delivery_orders_created_idx ON delivery_orders(created_at DESC)`, []);
+    })().catch((error) => { schemaReady = null; throw error; });
+  }
+  return schemaReady;
+}

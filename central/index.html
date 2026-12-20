@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>UBA Delivery Central</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#0b0717">
+  <link rel="icon" href="/assets/img/logo.png">
+  <link rel="apple-touch-icon" href="/assets/img/icon-512.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@1,600&family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css?v=4">
+</head>
+<body>
+  <!-- Entrar -->
+  <main class="login hidden" id="login">
+    <div class="login-card">
+      <img src="/assets/img/logo.png" alt="UBA Doces">
+      <h1>UBA Delivery <span>Central</span></h1>
+      <p class="muted">Onde a equipe recebe e acompanha os pedidos.</p>
+      <form id="loginForm">
+        <label for="pwd">Senha da Central</label>
+        <input id="pwd" type="password" autocomplete="current-password" required>
+        <p class="err hidden" id="loginErr"></p>
+        <button class="btn" type="submit">Entrar</button>
+      </form>
+    </div>
+  </main>
+
+  <!-- App -->
+  <div class="shell hidden" id="app">
+    <aside class="side">
+      <div class="brand">
+        <img src="/assets/img/logo.png" alt="">
+        <div><b>UBA Delivery</b><span>Central</span></div>
+      </div>
+
+      <div class="store" id="storeBox">
+        <div class="store-state"><i></i><div><b id="storeState">…</b><span id="storeWhy">…</span></div></div>
+        <div class="store-mode" role="radiogroup" aria-label="Loja">
+          <button data-mode="auto" role="radio">Automático</button>
+          <button data-mode="aberto" role="radio">Aberta</button>
+          <button data-mode="fechado" role="radio">Fechada</button>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button data-view="pedidos" class="on"><span class="ic">🧾</span>Pedidos<em id="navNew" class="hidden">0</em></button>
+        <button data-view="cardapio"><span class="ic">🍫</span>Cardápio</button>
+        <button data-view="loja"><span class="ic">🛵</span>Loja e entrega</button>
+        <button data-view="horarios"><span class="ic">🕒</span>Horários</button>
+        <button data-view="pix"><span class="ic">💠</span>Pix pelo site<em id="navPix" class="dot hidden"></em></button>
+      </nav>
+
+      <div class="side-foot">
+        <button class="ghost-sm" id="logout">Sair</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="soundbar" id="soundBar">
+        <span>🔔 <b>Ative o som</b> para ouvir quando chegar pedido novo.</span>
+        <button class="btn sm" id="soundOn">Ativar som e avisos</button>
+      </div>
+
+      <!-- PEDIDOS -->
+      <section class="view" id="view-pedidos">
+        <header class="head">
+          <div><h1>Pedidos</h1><p class="muted" id="clock"></p></div>
+          <div class="kpis">
+            <div><span>Esperando</span><b id="kNew">0</b></div>
+            <div><span>Pedidos hoje</span><b id="kToday">0</b></div>
+            <div><span>Faturamento hoje</span><b id="kMoney">R$ 0</b></div>
+            <div><span>Ticket médio</span><b id="kAvg">R$ 0</b></div>
+          </div>
+        </header>
+        <div class="seg-wrap">
+          <div class="seg" id="modeSeg">
+            <button data-board="ativos" class="on">Em andamento</button>
+            <button data-board="finalizados">Finalizados hoje</button>
+          </div>
+          <div class="seg cols-tabs" id="colTabs"></div>
+        </div>
+        <div class="board" id="board"></div>
+        <div class="finished hidden" id="finished"></div>
+      </section>
+
+      <!-- CARDÁPIO -->
+      <section class="view hidden" id="view-cardapio">
+        <header class="head"><div><h1>Cardápio</h1><p class="muted">Acabou um sabor? Desligue o botão. No site ele aparece como "Volta em breve".</p></div></header>
+        <div class="panel"><div class="menu-list" id="menuList"></div></div>
+        <div class="savebar"><span class="saved" id="ok-cardapio"></span><button class="btn" data-save="cardapio">Salvar cardápio</button></div>
+      </section>
+
+      <!-- LOJA E ENTREGA -->
+      <section class="view hidden" id="view-loja">
+        <header class="head"><div><h1>Loja e entrega</h1><p class="muted">Contato, aviso no site e quanto custa a entrega.</p></div></header>
+        <div class="cards2">
+          <div class="panel">
+            <h2>Contato</h2>
+            <label for="c-wa">WhatsApp que recebe os pedidos</label>
+            <input id="c-wa" inputmode="tel" placeholder="(88) 9 9999-9999">
+            <label for="c-pix">Chave Pix da loja</label>
+            <input id="c-pix" maxlength="120" placeholder="Para Pix na entrega">
+            <label for="c-notice">Aviso no topo do site</label>
+            <input id="c-notice" maxlength="200" placeholder="Ex.: Hoje a entrega pode atrasar por causa da chuva">
+            <p class="hint">Deixe vazio para não mostrar aviso.</p>
+          </div>
+          <div class="panel">
+            <h2>Entrega</h2>
+            <div class="row2">
+              <div><label for="c-fee">Taxa padrão</label><div class="money"><span>R$</span><input id="c-fee" inputmode="decimal"></div></div>
+              <div><label for="c-min">Pedido mínimo</label><div class="money"><span>R$</span><input id="c-min" inputmode="decimal" placeholder="0,00"></div></div>
+            </div>
+            <label class="switch-row"><span class="switch"><input type="checkbox" id="c-other"><i></i></span> Aceitar bairro fora da lista, com a taxa padrão</label>
+            <h3>Taxa por bairro</h3>
+            <table class="fees"><thead><tr><th>Bairro</th><th>Taxa</th><th></th></tr></thead><tbody id="fees"></tbody></table>
+            <button class="ghost-sm" id="addFee" type="button">+ Adicionar bairro</button>
+          </div>
+        </div>
+        <div class="savebar"><span class="saved" id="ok-loja"></span><button class="btn" data-save="loja">Salvar loja e entrega</button></div>
+      </section>
+
+      <!-- HORÁRIOS -->
+      <section class="view hidden" id="view-horarios">
+        <header class="head"><div><h1>Horários de delivery</h1><p class="muted">No modo "Automático", a loja abre e fecha sozinha nesses horários.</p></div></header>
+        <div class="panel"><div class="hours" id="hours"></div></div>
+        <div class="savebar"><span class="saved" id="ok-horarios"></span><button class="btn" data-save="horarios">Salvar horários</button></div>
+      </section>
+
+      <!-- PIX -->
+      <section class="view hidden" id="view-pix">
+        <header class="head"><div><h1>Pix pelo site</h1><p class="muted">O cliente paga pelo QR Code e o pedido fica "PIX PAGO ✓" sozinho.</p></div></header>
+        <div class="panel">
+          <div class="asaas" id="asaasState"></div>
+          <div class="row2">
+            <div><label for="c-pixmin">Mostrar Pix pelo site a partir de</label><div class="money"><span>R$</span><input id="c-pixmin" inputmode="decimal"></div>
+              <p class="hint">Abaixo disso, o cliente só paga na entrega.</p></div>
+            <div><label for="c-only">Obrigar Pix pelo site a partir de</label><div class="money"><span>R$</span><input id="c-only" inputmode="decimal" placeholder="desligado"></div>
+              <p class="hint">Vazio = não obriga. Bom pra pedido grande e evitar perda.</p></div>
+          </div>
+        </div>
+        <div class="savebar"><span class="saved" id="ok-pix"></span><button class="btn" data-save="pix">Salvar Pix</button></div>
+      </section>
+    </main>
+  </div>
+
+  <div id="printArea" class="print-only"></div>
+  <script type="module" src="/central.js?v=4"></script>
+</body>
+</html>
