@@ -12,10 +12,10 @@ function safeEqual(left, right) {
 }
 
 export function isAdmin(req) {
-  const secret = String(process.env.DELIVERY_ADMIN_SECRET || "");
+  const secret = String(process.env.DELIVERY_ADMIN_SECRET || "").trim().toLowerCase();
   if (!secret) return false;
   const authorization = String(req.headers.authorization || "");
-  const bearer = authorization.match(/^Bearer\s+(.+)$/i)?.[1] || "";
+  const bearer = (authorization.match(/^Bearer\s+(.+)$/i)?.[1] || "").trim().toLowerCase();
   return safeEqual(bearer, secret);
 }
 
