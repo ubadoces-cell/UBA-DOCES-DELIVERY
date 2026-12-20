@@ -843,27 +843,66 @@ function openInstall() {
   $("instIosOther").hidden = !!installEvt || !isIOS || iosSafari;
   $("instOther").hidden = !!installEvt || isIOS;
   showSheet($("sheet-inst"), $("instScrim"));
-  if (!$("instIos").hidden) playInstVideo();
+  if (!$("instIos").hidden) mgPlay(0);
 }
-// Vídeo do passo a passo no iPhone: a lista acende o passo que está passando no vídeo.
-const vid = $("instVideo");
+// Animação (motion) do passo a passo no iPhone, em loop. A lista embaixo acende o passo que está passando.
+const mg = $("mg"), mgCam = $("mgCam"), mgFinger = $("mgFinger"), mgCap = $("mgCap");
 const instSteps = [...document.querySelectorAll("#instIosSteps li")];
-function playInstVideo() {
-  if (!vid.src) vid.src = vid.dataset.src;
-  vid.currentTime = 0;
-  vid.play().catch(() => {});
+const MG_STEPS = [
+  { s: "0", t: 1, cap: "Toque nos 3 risquinhos ao lado do endereço", zoom: 1.5 },
+  { s: "1", t: 2, cap: "Toque em Compartilhar", zoom: 1.45 },
+  { s: "2", t: 3, cap: "Toque em Ver Mais", zoom: 1.4 },
+  { s: "3", t: 4, cap: "Toque em Adicionar à Tela de Início", zoom: 1.4 },
+  { s: "4", t: 5, cap: "Toque em Adicionar", zoom: 1.25, capBottom: true },
+];
+let mgTimers = [], mgRun = 0;
+const mgWait = (ms, run) => new Promise((ok) => mgTimers.push(setTimeout(() => run === mgRun && ok(), ms)));
+function mgStop() { mgRun++; mgTimers.forEach(clearTimeout); mgTimers = []; }
+function mgPoint(el) {
+  // posição do alvo dentro da "câmera" (sem contar transformações), para o dedo parar no lugar certo
+  let x = el.offsetWidth / 2, y = el.offsetHeight / 2, n = el;
+  while (n && n !== mgCam) { x += n.offsetLeft; y += n.offsetTop; n = n.offsetParent; }
+  return { x, y };
 }
-vid.addEventListener("playing", () => vid.parentElement.classList.add("playing"));
-vid.addEventListener("timeupdate", () => {
-  let on = -1;
-  instSteps.forEach((li, i) => { if (vid.currentTime >= Number(li.dataset.at) - 0.2) on = i; });
-  instSteps.forEach((li, i) => li.classList.toggle("on", i === on));
-});
-instSteps.forEach((li) => li.addEventListener("click", () => {
-  if (!vid.src) vid.src = vid.dataset.src;
-  vid.currentTime = Number(li.dataset.at); vid.play().catch(() => {});
-}));
-const closeInstall = () => { hideSheet($("sheet-inst"), $("instScrim")); vid.pause(); };
+async function mgPlay(from = 0) {
+  mgStop(); const run = mgRun;
+  const W = $("mgScreen").offsetWidth, H = $("mgScreen").offsetHeight;
+  for (let i = from; run === mgRun; i = (i + 1) % MG_STEPS.length) {
+    const st = MG_STEPS[i];
+    mg.dataset.s = st.s; mgCam.style.transform = "none";
+    mg.querySelectorAll(".hot").forEach((e) => e.classList.remove("hot"));
+    instSteps.forEach((li, k) => li.classList.toggle("on", k === i));
+    mgCap.classList.add("swap");
+    await mgWait(i === from ? 150 : 650, run);
+    mgCap.querySelector("b").textContent = i + 1; mgCap.querySelector("span").textContent = st.cap;
+    mgCap.classList.toggle("bottom", !!st.capBottom); mgCap.classList.remove("swap");
+    const target = mg.querySelector(`[data-t="${st.t}"]`);
+    const p = mgPoint(target);
+    // câmera aproxima do alvo
+    mgCam.style.transformOrigin = `${(p.x / W) * 100}% ${(p.y / H) * 100}%`;
+    mgCam.style.transform = `scale(${st.zoom})`;
+    // dedo entra e vai até o alvo (já com o zoom)
+    const tx = p.x, ty = p.y;
+    mgFinger.style.transition = "none"; mgFinger.style.opacity = "0";
+    mgFinger.style.transform = `translate(${W * 0.62}px, ${H + 30}px)`;
+    await mgWait(60, run);
+    mgFinger.style.transition = ""; mgFinger.style.opacity = "1";
+    mgFinger.style.transform = `translate(${tx}px, ${ty}px)`;
+    await mgWait(1300, run);
+    target.classList.add("hot"); mgFinger.classList.remove("tap"); void mgFinger.offsetWidth; mgFinger.classList.add("tap");
+    await mgWait(650, run);
+    mgFinger.style.opacity = "0";
+    if (i === MG_STEPS.length - 1) {
+      mgCam.style.transform = "none"; mg.dataset.s = "5";
+      mgCap.classList.add("swap"); await mgWait(300, run);
+      mgCap.querySelector("b").textContent = "✓"; mgCap.querySelector("span").textContent = "Pronto! A UBA fica na sua tela de início";
+      mgCap.classList.remove("swap");
+      await mgWait(2200, run);
+    }
+  }
+}
+instSteps.forEach((li, k) => li.addEventListener("click", () => mgPlay(k)));
+const closeInstall = () => { hideSheet($("sheet-inst"), $("instScrim")); mgStop(); };
 document.querySelectorAll("[data-close-inst]").forEach((b) => b.addEventListener("click", closeInstall));
 $("instScrim").addEventListener("dblclick", closeInstall);
 $("instBar").addEventListener("click", openInstall);

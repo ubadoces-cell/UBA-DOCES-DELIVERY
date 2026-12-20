@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@1,500;1,600&family=Montserrat:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css?v=9">
+  <link rel="stylesheet" href="/style.css?v=10">
 </head>
 <body>
   <div class="app" id="app">
@@ -210,16 +210,55 @@
       <button class="btn-y big" type="button" id="instGo">Instalar o app agora</button>
     </div>
     <div id="instIos" hidden>
-      <div class="inst-video">
-        <video id="instVideo" muted playsinline loop preload="none" poster="/assets/video/instalar-iphone.jpg" data-src="/assets/video/instalar-iphone.mp4"></video>
-        <span class="inst-video-tag">Veja como é fácil</span>
+      <div class="mg" id="mg" aria-hidden="true">
+        <div class="mg-phone"><div class="mg-island"></div>
+          <div class="mg-screen" id="mgScreen">
+            <div class="mg-cam" id="mgCam">
+              <div class="mg-page">
+                <div class="mg-top"><i></i><i></i></div>
+                <div class="mg-card"><b></b><span><i></i><i></i></span></div>
+                <div class="mg-row"><i></i><i></i><i></i></div>
+                <div class="mg-lines"><i></i><i></i><i></i></div>
+              </div>
+              <div class="mg-bar">
+                <span class="mg-back">‹</span>
+                <span class="mg-pill"><span class="mg-ham" data-t="1"><i></i><i></i><i></i></span><span class="mg-url">uba-delivery-cliente…</span><span class="mg-rl">↻</span></span>
+                <span class="mg-tabs"></span>
+              </div>
+              <div class="mg-menu">
+                <div class="mg-mi" data-t="2"><span class="mg-ic">⬆︎</span>Compartilhar</div>
+                <div class="mg-mi"><span class="mg-ic">☆</span>Adicionar a Favoritos</div>
+                <div class="mg-mi"><span class="mg-ic">⬇︎</span>Downloads</div>
+                <div class="mg-mi"><span class="mg-ic">⌕</span>Buscar na Página</div>
+              </div>
+              <div class="mg-share">
+                <div class="mg-sh-h"><img src="/assets/img/icon-192.png" alt=""><span><b>UBA Delivery</b><small>uba-delivery-cliente.vercel.app</small></span><em>✕</em></div>
+                <div class="mg-apps"><i style="--c:#2f8bff"></i><i style="--c:#34c759"></i><i style="--c:#3e9bff"></i><i style="--c:#ffd23f"></i></div>
+                <div class="mg-acts"><span><i>⧉</i>Copiar</span><span><i>☆</i>Favoritos</span><span><i>∞</i>Leitura</span><span data-t="3"><i class="mg-more">⌄</i>Ver Mais</span></div>
+                <div class="mg-list">
+                  <div>☆ Preferidos</div>
+                  <div>⌕ Buscar na Página</div>
+                  <div class="mg-target" data-t="4">⊞ Adicionar à Tela de Início</div>
+                </div>
+              </div>
+              <div class="mg-add">
+                <div class="mg-add-h"><em>✕</em><b>Adicionar à Tela…</b><span class="mg-blue" data-t="5">Adicionar</span></div>
+                <div class="mg-add-r"><img src="/assets/img/icon-192.png" alt=""><span><b>UBA Delivery</b><small>https://uba-delivery-cliente…</small></span></div>
+                <div class="mg-add-t"><span>Abrir como app web</span><i></i></div>
+              </div>
+              <div class="mg-done"><img src="/assets/img/icon-192.png" alt=""><b>UBA Delivery</b></div>
+            </div>
+            <div class="mg-finger" id="mgFinger"><span class="mg-ring"></span><span class="mg-hand">👆</span></div>
+            <div class="mg-cap" id="mgCap"><b>1</b><span></span></div>
+          </div>
+        </div>
       </div>
       <ol class="inst-steps ios" id="instIosSteps">
-        <li data-at="1.7"><span class="n">1</span><span>Toque nos <b>3 risquinhos</b> <em class="ico">≡</em> ao lado do endereço do site.<small>Se o botão <b>Compartilhar</b> <em class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 10H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-1" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></em> já aparecer na barra, toque direto nele.</small></span></li>
-        <li data-at="4.63"><span class="n">2</span><span>Toque em <b>Compartilhar</b>.</span></li>
-        <li data-at="7.93"><span class="n">3</span><span>Toque em <b>Ver Mais</b> <em class="ico">⌄</em></span></li>
-        <li data-at="11.7"><span class="n">4</span><span>Toque em <b>Adicionar à Tela de Início</b>.</span></li>
-        <li data-at="15.4"><span class="n">5</span><span>Toque em <b>Adicionar</b>, o botão azul lá em cima. Pronto!</span></li>
+        <li data-step="0"><span class="n">1</span><span>Toque nos <b>3 risquinhos</b> <em class="ico">≡</em> ao lado do endereço do site.<small>Se o botão <b>Compartilhar</b> <em class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 10H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-1" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></em> já aparecer na barra, toque direto nele.</small></span></li>
+        <li data-step="1"><span class="n">2</span><span>Toque em <b>Compartilhar</b>.</span></li>
+        <li data-step="2"><span class="n">3</span><span>Toque em <b>Ver Mais</b> <em class="ico">⌄</em></span></li>
+        <li data-step="3"><span class="n">4</span><span>Toque em <b>Adicionar à Tela de Início</b>.</span></li>
+        <li data-step="4"><span class="n">5</span><span>Toque em <b>Adicionar</b>, o botão azul lá em cima. Pronto!</span></li>
       </ol>
     </div>
     <ol class="inst-steps" id="instIosOther" hidden>
@@ -372,6 +411,6 @@
   </section>
 
   <div class="toast-wrap" id="toasts" aria-live="polite"></div>
-  <script type="module" src="/app.js?v=10"></script>
+  <script type="module" src="/app.js?v=11"></script>
 </body>
 </html>
