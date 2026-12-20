@@ -10,3 +10,9 @@ App de delivery próprio da UBA Doces, para vender sem comissão de iFood / Quer
 
 Só a Central fala com o banco (Neon exclusivo). Cliente e Entregador repassam `/api/*` para `https://uba-delivery-central.vercel.app`.
 Detalhes de cada app no README da pasta.
+
+## Endereços
+
+- Cliente: https://uba-delivery-cliente.vercel.app
+- Central: https://uba-delivery-central.vercel.app
+- Entregador: https://uba-delivery-entregador.vercel.app
