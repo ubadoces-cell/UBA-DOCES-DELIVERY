@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@1,500;1,600&family=Montserrat:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css?v=12">
+  <link rel="stylesheet" href="/style.css?v=13">
 </head>
 <body>
   <div class="app" id="app">
@@ -301,8 +301,19 @@
       <!-- 2. Entrega -->
       <div class="step" data-step="2" hidden>
         <p class="step-lead" id="entregaLead">Só falta saber pra onde levar.</p>
+        <div class="geo" id="geoBox">
+          <button type="button" class="geo-btn" id="geoBtn">
+            <span class="geo-ic" aria-hidden="true">📍</span>
+            <span class="geo-txt"><b id="geoTitle">Marcar minha localização</b><small id="geoSub">Obrigatório. Peça de onde vai receber: o entregador vai direto no ponto do seu celular.</small></span>
+          </button>
+          <div class="geo-acts" id="geoActs" hidden>
+            <a id="geoSee" target="_blank" rel="noopener">Ver no mapa</a>
+            <button type="button" id="geoRedo">Marcar de novo</button>
+          </div>
+        </div>
         <div class="field"><label for="f-name">Seu nome</label><input id="f-name" name="name" autocomplete="given-name" maxlength="60"></div>
         <div class="field"><label for="f-phone">WhatsApp</label><input id="f-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(88) 9 9999-9999"></div>
+        <p class="addr-label">Endereço por escrito <small>(ajuda a conferir)</small></p>
         <div class="two">
           <div class="field"><label for="f-street">Rua</label><input id="f-street" name="street" autocomplete="address-line1" maxlength="100"></div>
           <div class="field"><label for="f-number">Nº</label><input id="f-number" name="number" inputmode="numeric" maxlength="15"></div>
@@ -313,17 +324,6 @@
           <input id="f-bairro-other" name="bairro" class="hidden" placeholder="Digite seu bairro" maxlength="60" aria-label="Seu bairro">
         </div>
         <div class="field"><label for="f-complement">Complemento ou referência <small>(opcional)</small></label><input id="f-complement" name="complement" maxlength="100" placeholder="Casa azul, perto da praça…"></div>
-        <div class="geo" id="geoBox">
-          <button type="button" class="geo-btn" id="geoBtn">
-            <span class="geo-ic" aria-hidden="true">📍</span>
-            <span class="geo-txt"><b id="geoTitle">Marcar minha localização</b><small id="geoSub">Está no endereço da entrega? Toque aqui e o entregador chega direto na sua porta.</small></span>
-          </button>
-          <div class="geo-acts" id="geoActs" hidden>
-            <a id="geoSee" target="_blank" rel="noopener">Ver no mapa</a>
-            <button type="button" id="geoRedo">Marcar de novo</button>
-            <button type="button" id="geoDel">Tirar</button>
-          </div>
-        </div>
       </div>
 
       <!-- 3. Pagamento -->
@@ -411,6 +411,6 @@
   </section>
 
   <div class="toast-wrap" id="toasts" aria-live="polite"></div>
-  <script type="module" src="/app.js?v=13"></script>
+  <script type="module" src="/app.js?v=14"></script>
 </body>
 </html>

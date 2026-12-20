@@ -1,4 +1,4 @@
-import { DAY_NAMES, TIME_ZONE, brl, mapsUrl, normalizeSettings, paymentText, storeStatus } from "/shared/store.js?v=5";
+import { DAY_NAMES, TIME_ZONE, brl, mapsUrl, normalizeSettings, paymentText, storeStatus } from "/shared/store.js?v=6";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -194,7 +194,7 @@ function pixTag(o) {
 // Resultado da conferência automática entre o GPS e o endereço digitado.
 function geoInfo(c) {
   const l = c.location;
-  if (!l) return { ok: null, text: "Sem GPS: usar o endereço digitado" };
+  if (!l) return { ok: false, text: "Sem localização fixa: confirme o local no WhatsApp" };
   const k = l.check || {};
   const onde = [k.gpsStreet, k.gpsBairro].filter(Boolean).join(", ");
   if (k.status === "confere") return { ok: true, text: "GPS confere com o endereço" };

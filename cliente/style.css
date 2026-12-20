@@ -554,3 +554,8 @@ input,textarea,select,[contenteditable]{-webkit-user-select:text;user-select:tex
 .inst-bar{animation:instIn .5s var(--spring) both,instShake 3.2s ease-in-out 1.2s infinite}
 @keyframes instShake{0%,72%,100%{transform:rotate(0) scale(1)}76%{transform:rotate(-2.2deg) scale(1.03)}80%{transform:rotate(2.2deg) scale(1.03)}84%{transform:rotate(-1.6deg) scale(1.02)}88%{transform:rotate(1.2deg)}92%{transform:rotate(-.6deg)}}
 @media (prefers-reduced-motion:reduce){.inst-bar{animation:none}}
+
+.geo.bad{border-style:solid;border-color:var(--bad);background:var(--bad-soft);animation:geoShake .45s}
+@keyframes geoShake{20%{transform:translateX(-6px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(3px)}}
+.addr-label{margin:6px 2px 8px;font-size:13px;font-weight:800;color:var(--ink2)}
+.addr-label small{font-weight:500;color:var(--muted)}

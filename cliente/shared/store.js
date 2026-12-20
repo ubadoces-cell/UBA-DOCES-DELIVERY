@@ -236,6 +236,8 @@ export function buildOrder(settings, input, { pixOnline = false } = {}) {
   if (customer.street.length < 3) errors.push("Informe a rua.");
   if (!customer.number) errors.push("Informe o número da casa (ou S/N).");
   if (customer.bairro.length < 2) errors.push("Informe o bairro.");
+  // Regra do CHICABA: a entrega segue a localização fixa (GPS); o endereço escrito é só para conferir.
+  if (!customer.location) errors.push("Marque sua localização para o entregador chegar certinho até você.");
 
   const byId = new Map(settings.menu.map((m) => [m.id, m]));
   const qty = new Map();

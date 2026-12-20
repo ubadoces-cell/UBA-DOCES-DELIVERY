@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DEFAULT_SETTINGS, buildOrder, feeFor, normalizeSettings, storeStatus, whatsappText } from "../shared/store.js";
 
 const s = normalizeSettings(DEFAULT_SETTINGS);
-const customer = { name: "Ana", phone: "(88) 9 9999-0000", street: "Rua A", number: "10", bairro: "Centro" };
+const customer = { name: "Ana", phone: "(88) 9 9999-0000", street: "Rua A", number: "10", bairro: "Centro", location: { lat: -5.14, lng: -38.09, acc: 10 } };
 
 test("recalcula preços no servidor e ignora preço enviado", () => {
   const { errors, order } = buildOrder(s, { customer, items: [{ id: "pistache_nutella", qty: 2, price: 0.01 }, { id: "chocolate_doce", qty: 1 }], payment: { method: "pix" } });
@@ -116,4 +116,9 @@ test("GPS: confere automaticamente com o endereço digitado", () => {
   assert.equal(compareAddress(c, { suburb: "Centro", city: "Limoeiro do Norte" }).status, "bairro_confere");
   assert.equal(compareAddress(c, { road: "Rua X", city: "Russas" }).status, "diferente");
   assert.equal(compareAddress(c, null).status, "nao_conferido");
+});
+
+test("sem localização fixa o pedido não passa", () => {
+  const sem = { ...customer, location: null };
+  assert.match(buildOrder(s, { customer: sem, items: [{ id: "chocolate_doce", qty: 1 }], payment: { method: "pix" } }).errors[0], /localização/);
 });

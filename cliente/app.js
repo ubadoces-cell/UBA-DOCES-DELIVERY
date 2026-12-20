@@ -1,6 +1,6 @@
 import {
   DAY_NAMES, DEFAULT_SETTINGS, brl, buildOrder, cleanLocation, feeFor, mapsUrl, normalizeSettings, paymentOptions, paymentText, storeStatus, whatsappText,
-} from "/shared/store.js?v=7";
+} from "/shared/store.js?v=8";
 
 // ---------- utilidades ----------
 const $ = (id) => document.getElementById(id);
@@ -439,11 +439,12 @@ function renderTotals() {
 function showErr(msg, field) {
   $("err").textContent = msg || "";
   document.querySelectorAll(".bad").forEach((el) => { if (el.id !== "changeInfo") el.classList.remove("bad"); });
-  if (field) { const el = $(field); el?.classList.add("bad"); el?.focus(); }
+  if (field) { const el = $(field); el?.classList.add("bad"); el?.focus({ preventScroll: true }); el?.scrollIntoView?.({ block: "center", behavior: "smooth" }); }
 }
 
 function validateEntrega() {
   const v = (id) => $(id).value.trim();
+  if (!myLoc) return ["Toque em Marcar minha localização. É com ela que o entregador chega até você.", "geoBox"];
   if (v("f-name").length < 2) return ["Qual é o seu nome?", "f-name"];
   if (v("f-phone").replace(/\D/g, "").length < 10) return ["Coloque seu WhatsApp com DDD, tipo (88) 9 9999-9999.", "f-phone"];
   if (v("f-street").length < 3) return ["Falta o nome da rua.", "f-street"];
@@ -525,27 +526,28 @@ function renderGeo(state, msg) {
     return;
   }
   $("geoTitle").textContent = "Marcar minha localização";
-  $("geoSub").textContent = "Está no endereço da entrega? Toque aqui e o entregador chega direto na sua porta.";
+  $("geoSub").textContent = "Obrigatório. Peça de onde vai receber: o entregador vai direto no ponto do seu celular.";
 }
 function askGeo() {
-  if (!navigator.geolocation) { renderGeo("err", "Este celular não libera localização. Sem problema, o endereço já basta."); return; }
+  if (!navigator.geolocation) { renderGeo("err", "Este navegador não libera localização. Abra o site no Chrome ou no Safari."); return; }
   renderGeo("busy");
   navigator.geolocation.getCurrentPosition(
     (pos) => {
       myLoc = cleanLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude, acc: pos.coords.accuracy });
-      renderGeo(myLoc ? "" : "err", "Tente de novo. Se não der, o endereço já basta.");
+      renderGeo(myLoc ? "" : "err", "Tente de novo com a localização (GPS) ligada.");
+      if (myLoc && $("geoBox").classList.contains("bad")) showErr("");
       if (myLoc) saveMe();
       if (step === 3) renderAddr();
     },
     (err) => renderGeo("err", err.code === 1
-      ? "Você não permitiu. Para liberar, toque no cadeado ao lado do endereço do site. Ou siga só com o endereço."
-      : "Tente de novo perto de uma janela. Se não der, o endereço já basta."),
+      ? (isIOS ? "Você não permitiu. No iPhone: Ajustes › Privacidade › Serviços de Localização › Safari › Ao Usar o App. Depois toque aqui de novo."
+        : "Você não permitiu. Toque no cadeado ao lado do endereço do site, libere a Localização e toque aqui de novo.")
+      : "Ligue a localização (GPS) do celular e toque aqui de novo."),
     { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 },
   );
 }
 $("geoBtn").addEventListener("click", askGeo);
 $("geoRedo").addEventListener("click", askGeo);
-$("geoDel").addEventListener("click", () => { myLoc = null; renderGeo(); saveMe(); });
 
 function fillMe() {
   const me = load(ME_KEY, {});
@@ -646,6 +648,7 @@ function renderAddr() {
 $("noteToggle").addEventListener("click", () => { $("noteBox").hidden = false; $("noteToggle").hidden = true; $("f-notes").focus(); });
 
 async function submit() {
+  if (!myLoc) { skippedEntrega = false; goStep(2, true); showErr("Toque em Marcar minha localização. É com ela que o entregador chega até você.", "geoBox"); return; }
   const input = readForm();
   const check = buildOrder(settings, input, { pixOnline });
   if (check.errors.length) { showErr(check.errors[0]); return; }

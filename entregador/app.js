@@ -212,7 +212,7 @@ function closeDetail() {
 // Resultado da conferência automática entre o GPS e o endereço digitado.
 function geoInfo(c) {
   const l = c.location;
-  if (!l) return { ok: null, text: "Sem GPS: usar o endereço digitado" };
+  if (!l) return { ok: false, text: "Sem localização fixa: confirme o local no WhatsApp" };
   const k = l.check || {};
   const onde = [k.gpsStreet, k.gpsBairro].filter(Boolean).join(", ");
   if (k.status === "confere") return { ok: true, text: "GPS confere com o endereço" };
