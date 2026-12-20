@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@1,500;1,600&family=Montserrat:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css?v=8">
+  <link rel="stylesheet" href="/style.css?v=9">
 </head>
 <body>
   <div class="app" id="app">
@@ -209,11 +209,19 @@
     <div id="instNative" hidden>
       <button class="btn-y big" type="button" id="instGo">Instalar o app agora</button>
     </div>
-    <ol class="inst-steps" id="instIos" hidden>
-      <li><span class="n">1</span><span>Toque em <b>Compartilhar</b> <em class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 10H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-1" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></em> na barra do Safari.<small>Não achou? Toque antes nos <b>•••</b> ou no <b>≡</b> ao lado do endereço do site.</small></span></li>
-      <li><span class="n">2</span><span>Role e toque em <b>Adicionar à Tela de Início</b> <em class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 8.5v7M8.5 12h7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></em></span></li>
-      <li><span class="n">3</span><span>Toque em <b>Adicionar</b>. Pronto, a UBA aparece junto dos seus apps!</span></li>
-    </ol>
+    <div id="instIos" hidden>
+      <div class="inst-video">
+        <video id="instVideo" muted playsinline loop preload="none" poster="/assets/video/instalar-iphone.jpg" data-src="/assets/video/instalar-iphone.mp4"></video>
+        <span class="inst-video-tag">Veja como é fácil</span>
+      </div>
+      <ol class="inst-steps ios" id="instIosSteps">
+        <li data-at="1.7"><span class="n">1</span><span>Toque nos <b>3 risquinhos</b> <em class="ico">≡</em> ao lado do endereço do site.<small>Se o botão <b>Compartilhar</b> <em class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 10H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-1" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></em> já aparecer na barra, toque direto nele.</small></span></li>
+        <li data-at="4.63"><span class="n">2</span><span>Toque em <b>Compartilhar</b>.</span></li>
+        <li data-at="7.93"><span class="n">3</span><span>Toque em <b>Ver Mais</b> <em class="ico">⌄</em></span></li>
+        <li data-at="11.7"><span class="n">4</span><span>Toque em <b>Adicionar à Tela de Início</b>.</span></li>
+        <li data-at="15.4"><span class="n">5</span><span>Toque em <b>Adicionar</b>, o botão azul lá em cima. Pronto!</span></li>
+      </ol>
+    </div>
     <ol class="inst-steps" id="instIosOther" hidden>
       <li><span class="n">1</span><span>Este navegador não deixa instalar. Toque nos <b>•••</b> e escolha <b>Abrir no Safari</b> (ou no navegador).</span></li>
       <li><span class="n">2</span><span>No Safari, toque em <b>Compartilhar</b> <em class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 10H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-1" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></em> e depois em <b>Adicionar à Tela de Início</b>.</span></li>
@@ -364,6 +372,6 @@
   </section>
 
   <div class="toast-wrap" id="toasts" aria-live="polite"></div>
-  <script type="module" src="/app.js?v=9"></script>
+  <script type="module" src="/app.js?v=10"></script>
 </body>
 </html>

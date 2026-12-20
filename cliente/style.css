@@ -464,3 +464,12 @@ body.lock{overflow:hidden}
 .inst-steps .ico svg{width:18px;height:18px}
 #instNative{margin-bottom:10px}
 .inst-sheet .btn-ghost{width:100%}
+
+.inst-video{position:relative;margin:0 auto 14px;width:min(54%,210px);aspect-ratio:480/1044;border-radius:28px;overflow:hidden;background:#111;border:6px solid #1e1433;box-shadow:var(--sh2)}
+.inst-video video{width:100%;height:100%;object-fit:cover;display:block}
+.inst-video-tag{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);background:var(--y);color:var(--y-ink);font-weight:800;font-size:12px;padding:5px 10px;border-radius:999px;white-space:nowrap;box-shadow:var(--sh1);transition:opacity .3s}
+.inst-video.playing .inst-video-tag{opacity:0}
+.inst-steps.ios li{cursor:pointer;transition:background .25s,transform .25s var(--spring),box-shadow .25s}
+.inst-steps.ios li.on{background:#fff;box-shadow:0 0 0 2px var(--p),var(--sh1);transform:scale(1.02)}
+.inst-steps.ios li.on .n{background:var(--y);color:var(--y-ink)}
+.inst-steps .ico{font-style:normal;font-weight:800;color:#0a84ff;font-size:17px}

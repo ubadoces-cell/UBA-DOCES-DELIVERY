@@ -843,8 +843,27 @@ function openInstall() {
   $("instIosOther").hidden = !!installEvt || !isIOS || iosSafari;
   $("instOther").hidden = !!installEvt || isIOS;
   showSheet($("sheet-inst"), $("instScrim"));
+  if (!$("instIos").hidden) playInstVideo();
 }
-const closeInstall = () => hideSheet($("sheet-inst"), $("instScrim"));
+// Vídeo do passo a passo no iPhone: a lista acende o passo que está passando no vídeo.
+const vid = $("instVideo");
+const instSteps = [...document.querySelectorAll("#instIosSteps li")];
+function playInstVideo() {
+  if (!vid.src) vid.src = vid.dataset.src;
+  vid.currentTime = 0;
+  vid.play().catch(() => {});
+}
+vid.addEventListener("playing", () => vid.parentElement.classList.add("playing"));
+vid.addEventListener("timeupdate", () => {
+  let on = -1;
+  instSteps.forEach((li, i) => { if (vid.currentTime >= Number(li.dataset.at) - 0.2) on = i; });
+  instSteps.forEach((li, i) => li.classList.toggle("on", i === on));
+});
+instSteps.forEach((li) => li.addEventListener("click", () => {
+  if (!vid.src) vid.src = vid.dataset.src;
+  vid.currentTime = Number(li.dataset.at); vid.play().catch(() => {});
+}));
+const closeInstall = () => { hideSheet($("sheet-inst"), $("instScrim")); vid.pause(); };
 document.querySelectorAll("[data-close-inst]").forEach((b) => b.addEventListener("click", closeInstall));
 $("instScrim").addEventListener("dblclick", closeInstall);
 $("instBar").addEventListener("click", openInstall);
