@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@1,500;1,600&family=Montserrat:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css?v=7">
+  <link rel="stylesheet" href="/style.css?v=8">
 </head>
 <body>
   <div class="app" id="app">
@@ -36,6 +36,11 @@
             <i class="dot" id="bellDot" hidden></i>
           </button>
         </div>
+        <button type="button" class="inst-bar" id="instBar" hidden>
+          <img src="/assets/img/icon-192.png" alt="" width="40" height="40">
+          <span><b>Baixe o app da UBA</b><small>Peça em 2 toques direto da tela inicial</small></span>
+          <i>Instalar</i>
+        </button>
       </header>
 
       <section class="store" aria-label="UBA Doces">
@@ -192,6 +197,34 @@
     <button class="btn-ghost" type="button" data-close-info>Fechar</button>
   </section>
 
+  <div class="scrim" id="instScrim" hidden></div>
+  <section class="sheet inst-sheet" id="sheet-inst" role="dialog" aria-modal="true" aria-labelledby="instTitle" hidden>
+    <div class="grab"><i></i></div>
+    <button class="sheet-x" type="button" data-close-inst aria-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>
+    <div class="inst-head">
+      <img class="inst-icon" src="/assets/img/icon-192.png" alt="" width="72" height="72">
+      <h2 id="instTitle">Coloque a UBA na sua tela inicial</h2>
+      <p>Fica igual um aplicativo: um toque e você já está pedindo. Não ocupa espaço e é de graça.</p>
+    </div>
+    <div id="instNative" hidden>
+      <button class="btn-y big" type="button" id="instGo">Instalar o app agora</button>
+    </div>
+    <ol class="inst-steps" id="instIos" hidden>
+      <li><span class="n">1</span><span>Toque em <b>Compartilhar</b> <em class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 10H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-1" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></em> na barra do Safari.<small>Não achou? Toque antes nos <b>•••</b> ou no <b>≡</b> ao lado do endereço do site.</small></span></li>
+      <li><span class="n">2</span><span>Role e toque em <b>Adicionar à Tela de Início</b> <em class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 8.5v7M8.5 12h7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></em></span></li>
+      <li><span class="n">3</span><span>Toque em <b>Adicionar</b>. Pronto, a UBA aparece junto dos seus apps!</span></li>
+    </ol>
+    <ol class="inst-steps" id="instIosOther" hidden>
+      <li><span class="n">1</span><span>Este navegador não deixa instalar. Toque nos <b>•••</b> e escolha <b>Abrir no Safari</b> (ou no navegador).</span></li>
+      <li><span class="n">2</span><span>No Safari, toque em <b>Compartilhar</b> <em class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 10H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-1" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></em> e depois em <b>Adicionar à Tela de Início</b>.</span></li>
+    </ol>
+    <ol class="inst-steps" id="instOther" hidden>
+      <li><span class="n">1</span><span>Toque no menu <b>⋮</b> do navegador (no canto de cima).</span></li>
+      <li><span class="n">2</span><span>Escolha <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.</span></li>
+    </ol>
+    <button class="btn-ghost" type="button" data-close-inst>Agora não</button>
+  </section>
+
   <!-- ============ SACOLA E FINALIZAÇÃO ============ -->
   <section class="flow" id="flow" role="dialog" aria-modal="true" aria-labelledby="flowTitle" hidden>
     <header class="flow-h">
@@ -331,6 +364,6 @@
   </section>
 
   <div class="toast-wrap" id="toasts" aria-live="polite"></div>
-  <script type="module" src="/app.js?v=8"></script>
+  <script type="module" src="/app.js?v=9"></script>
 </body>
 </html>

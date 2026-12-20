@@ -824,9 +824,45 @@ function repeatOrder(id) {
 }
 
 // ---------- app instalável ----------
+// Pedido do CHICABA: o convite para instalar aparece logo na abertura, toda vez, até a pessoa instalar.
 let installEvt = null;
-window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; $("installRow").hidden = false; });
-$("installRow").addEventListener("click", async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice.catch(() => {}); installEvt = null; $("installRow").hidden = true; });
+const ua = navigator.userAgent;
+const isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const iosSafari = isIOS && !/CriOS|FxiOS|EdgiOS|OPiOS|Instagram|FBAN|FBAV|WhatsApp|Line\//i.test(ua);
+const installed = () => window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+
+function syncInstall() {
+  const show = !installed();
+  $("instBar").hidden = !show;
+  $("installRow").hidden = !show;
+}
+function openInstall() {
+  if (installed()) return;
+  $("instNative").hidden = !installEvt;
+  $("instIos").hidden = !!installEvt || !iosSafari;
+  $("instIosOther").hidden = !!installEvt || !isIOS || iosSafari;
+  $("instOther").hidden = !!installEvt || isIOS;
+  showSheet($("sheet-inst"), $("instScrim"));
+}
+const closeInstall = () => hideSheet($("sheet-inst"), $("instScrim"));
+document.querySelectorAll("[data-close-inst]").forEach((b) => b.addEventListener("click", closeInstall));
+$("instScrim").addEventListener("dblclick", closeInstall);
+$("instBar").addEventListener("click", openInstall);
+$("installRow").addEventListener("click", openInstall);
+$("instGo").addEventListener("click", async () => {
+  if (!installEvt) return;
+  installEvt.prompt();
+  await installEvt.userChoice.catch(() => {});
+  installEvt = null; closeInstall(); syncInstall();
+});
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; if (!$("sheet-inst").hidden) openInstall(); });
+window.addEventListener("appinstalled", () => { closeInstall(); syncInstall(); });
+syncInstall();
+// Abre o convite sozinho pouco depois de abrir o site (só se nada mais estiver aberto).
+setTimeout(() => {
+  if (installed() || !$("flow").hidden || !$("itemSheet").hidden || !$("sheet-info").hidden) return;
+  openInstall();
+}, 2200);
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
 }
