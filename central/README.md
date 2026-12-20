@@ -22,7 +22,7 @@ O app do cliente é o repositório separado **uba-delivery-cliente**, que repass
 ## Variáveis no Vercel
 
 ```text
-DATABASE_URL (ou DELIVERY_DATABASE_URL)  conexão do Neon exclusivo deste projeto
+DELIVERY_DATABASE_DATABASE_URL (criada pela integração Neon "uba-delivery-db"; também aceita DELIVERY_DATABASE_URL ou DATABASE_URL)  conexão do Neon exclusivo deste projeto
 DELIVERY_ADMIN_SECRET                    senha do painel
 ```
 
