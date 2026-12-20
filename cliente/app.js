@@ -1,37 +1,51 @@
 import {
   DAY_NAMES, DEFAULT_SETTINGS, brl, buildOrder, feeFor, normalizeSettings, paymentOptions, paymentText, storeStatus, whatsappText,
-} from "/shared/store.js?v=5";
+} from "/shared/store.js?v=6";
 
+// ---------- utilidades ----------
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const norm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const OTHER = "__outro__";
 const CART_KEY = "uba-delivery-cart";
+const NOTES_KEY = "uba-delivery-notas";
 const ME_KEY = "uba-delivery-cliente";
 const LAST_KEY = "uba-delivery-ultimo";
-const PLUS = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2v10M2 7h10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
-const MINUS = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 7h10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
-const STEP_TITLES = { 1: "Sua sacola", 2: "Onde entregar?", 3: "Pagamento" };
+const HIST_KEY = "uba-delivery-historico";
+const PLUS = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2v10M2 7h10" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
+const MINUS = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 7h10" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
+const STATUS_LABEL = { novo: "Pedido enviado", confirmado: "Confirmado", preparando: "Separando", saiu: "Saiu para entrega", entregue: "Entregue", cancelado: "Cancelado" };
+const FINAL = new Set(["entregue", "cancelado"]);
 
+function load(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } }
+function save(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* modo anônimo */ } }
+function toast(msg) {
+  const t = document.createElement("div");
+  t.className = "toast"; t.setAttribute("role", "status"); t.textContent = msg;
+  $("toasts").append(t); setTimeout(() => t.remove(), 2700);
+}
+
+// ---------- estado ----------
 let settings = normalizeSettings(DEFAULT_SETTINGS);
 let status = storeStatus(settings);
 let online = false;
 let pixOnline = false;
 let cart = load(CART_KEY, {});
+let notes = load(NOTES_KEY, {});
 let step = 1;
+let mode = "order"; // "order" = finalizar pedido · "profile" = editar meus dados
 let skippedEntrega = false;
-
-function load(key, fallback) {
-  try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
-}
-function save(key, value) {
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* modo anônimo */ }
-}
-function toast(msg) {
-  const t = document.createElement("div");
-  t.className = "toast"; t.setAttribute("role", "status"); t.textContent = msg; document.body.append(t);
-  setTimeout(() => t.remove(), 2600);
-}
+let view = "home";
 const byId = (id) => settings.menu.find((m) => m.id === id);
+const itemName = (m) => `${m.cobertura} + ${m.recheio}`;
+
+// histórico (migra o "último pedido" da versão anterior)
+let history = load(HIST_KEY, []);
+{
+  const last = load(LAST_KEY, null);
+  if (last?.id && !history.some((h) => h.id === last.id)) { history.unshift(last); save(HIST_KEY, history.slice(0, 20)); }
+}
 
 // ---------- início ----------
 async function boot() {
@@ -43,226 +57,440 @@ async function boot() {
     pixOnline = Boolean(data.pixOnline);
   } catch { online = false; }
   status = storeStatus(settings);
-  for (const id of Object.keys(cart)) { const m = byId(id); if (!m || !m.available) delete cart[id]; }
-  save(CART_KEY, cart);
-  renderStatus(); renderChips(); renderMenu(); fillBairros(); fillMe(); renderAll();
-  if (load(LAST_KEY, null)) $("trackLast").classList.remove("hidden");
-  if (settings.whatsapp) $("waHelp").href = `https://wa.me/${settings.whatsapp}`;
+  for (const id of Object.keys(cart)) { const m = byId(id); if (!m || !m.available) { delete cart[id]; delete notes[id]; } }
+  save(CART_KEY, cart); save(NOTES_KEY, notes);
+  renderStore(); renderCats(); renderFeat(); renderMenu(); fillBairros(); fillMe(); renderProfile(); renderBag(); renderOrders();
+  observeGroups();
+  refreshOrders();
+  setInterval(refreshOrders, 30000);
 }
 
-function renderStatus() {
-  const el = $("status");
-  el.classList.toggle("closed", !status.open);
+function renderStore() {
+  const st = $("state");
+  st.classList.toggle("closed", !status.open);
   let msg;
-  if (status.open) msg = status.closesAt ? `Aberto até ${status.closesAt}h` : "Aberto agora";
-  else if (status.next) msg = `Fechado · abre ${status.next.label} ${status.next.opens}h`;
+  if (status.open) msg = status.closesAt ? `Aberto agora · até ${status.closesAt}h` : "Aberto agora";
+  else if (status.next) msg = `Fechado · abre ${status.next.label} às ${status.next.opens}h`;
   else msg = "Fechado agora";
-  el.querySelector("span").textContent = msg;
+  st.querySelector("span").textContent = msg;
+
+  const fees = settings.fees.map((f) => f.fee);
+  if (settings.allowOtherBairro || !fees.length) fees.push(settings.defaultFee);
+  const min = Math.min(...fees); const max = Math.max(...fees);
+  $("factFee").textContent = max === 0 ? "Entrega grátis" : min === max ? `Entrega ${brl(min)}` : `Entrega a partir de ${min ? brl(min) : "grátis"}`;
+  $("factPay").textContent = pixOnline ? "Pix no app ou na entrega" : "Pague na entrega";
+  if (settings.minOrder) {
+    $("facts").insertAdjacentHTML("beforeend", `<li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1.2 11.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8Z" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>Pedido mín. ${brl(settings.minOrder)}</span></li>`);
+  }
+  if (settings.notice) { $("notice").textContent = settings.notice; $("notice").hidden = false; $("infoNotice").textContent = settings.notice; $("infoNotice").hidden = false; }
+  $("bellDot").hidden = !settings.notice;
   $("hours").innerHTML = [2, 3, 4, 5, 6, 0, 1].map((d) => {
     const h = settings.hours[d];
-    return `<div class="${d === status.today ? "today" : ""}"><b>${d === status.today ? "Hoje" : DAY_NAMES[d]}</b><span>${h ? `${h[0]}h–${h[1]}h` : "fechado"}</span></div>`;
+    return `<div class="${d === status.today ? "today" : ""}"><b>${d === status.today ? "Hoje" : DAY_NAMES[d]}</b><span>${h ? `${h[0]}h às ${h[1]}h` : "sem entrega"}</span></div>`;
   }).join("");
-  if (settings.notice) { $("notice").textContent = settings.notice; $("notice").classList.remove("hidden"); }
+  $("profHours").textContent = msg;
+  $("bagStoreState").textContent = msg;
+  if (settings.whatsapp) { $("waHelp").href = `https://wa.me/${settings.whatsapp}`; $("profWa").href = `https://wa.me/${settings.whatsapp}`; }
 }
-$("status").addEventListener("click", () => {
-  const h = $("hours"); h.hidden = !h.hidden;
-  $("status").setAttribute("aria-expanded", String(!h.hidden));
-});
 
 // ---------- cardápio ----------
-function groupsWithItems() {
-  return settings.groups.filter((g) => settings.menu.some((m) => m.group === g.id));
-}
-function renderChips() {
-  $("chips").innerHTML = `<div class="chips-in">${groupsWithItems().map((g, i) =>
-    `<button type="button" class="chip${i === 0 ? " on" : ""}" data-chip="${g.id}">${esc(g.title)}</button>`).join("")}</div>`;
-}
-function renderMenu() {
-  $("menu").innerHTML = groupsWithItems().map((g) => {
-    const items = settings.menu.filter((m) => m.group === g.id);
-    items.sort((a, b) => Number(b.available) - Number(a.available));
-    const [first, ...rest] = g.title.split(" ");
-    return `<section class="group" id="g-${g.id}" data-group="${g.id}"><h2>${esc(first)} <em>${esc(rest.join(" "))}</em></h2>
-      <div class="grid">${items.map(card).join("")}</div></section>`;
+const groupsWithItems = () => settings.groups.filter((g) => settings.menu.some((m) => m.group === g.id));
+
+function renderCats() {
+  $("cats").innerHTML = groupsWithItems().map((g, i) => {
+    const first = settings.menu.find((m) => m.group === g.id && m.available) || settings.menu.find((m) => m.group === g.id);
+    return `<button type="button" class="cat${i === 0 ? " on" : ""}" data-cat="${g.id}"><span class="ring"><img src="${esc(first.img)}" alt="" width="60" height="60" loading="lazy"></span>${esc(g.title)}</button>`;
   }).join("");
 }
-function card(m) {
-  const q = cart[m.id] || 0;
-  const name = `${m.cobertura} com ${m.recheio}`;
-  const control = !m.available ? ""
-    : q ? `<div class="step-ctl"><button type="button" data-dec="${m.id}" aria-label="Tirar um ${esc(name)}">${MINUS}</button><b aria-live="polite">${q}</b><button type="button" data-inc="${m.id}" aria-label="Pôr mais um ${esc(name)}">${PLUS}</button></div>`
-      : `<button type="button" class="add-btn" data-inc="${m.id}" aria-label="Adicionar ${esc(name)}" title="Adicionar">${PLUS}</button>`;
-  return `<article class="item${m.available ? "" : " off"}${q ? " in" : ""}" id="it-${m.id}">
-    <div class="ph"><img src="${esc(m.img)}" alt="Alfajor de ${esc(m.cobertura)} com recheio de ${esc(m.recheio)}" loading="lazy" width="300" height="300">
-      ${q ? `<span class="qty-badge">${q}</span>` : ""}${m.available ? "" : '<span class="soon">Volta em breve</span>'}</div>
-    <div class="b"><div class="c">${esc(m.cobertura)}</div><div class="r">recheio de <em>${esc(m.recheio.toLowerCase())}</em></div>
-      ${m.available ? `<div class="row"><span class="price">${brl(m.price)}</span>${control}</div>` : ""}</div></article>`;
+
+function renderFeat() {
+  const picks = settings.menu.filter((m) => m.available).slice(0, 6);
+  $("featBlock").hidden = !picks.length;
+  $("feat").innerHTML = picks.map((m) => `<button type="button" class="feat-card" data-item="${m.id}">
+    <img src="${esc(m.img)}" alt="" width="150" height="150" loading="lazy">
+    <div class="fb"><div class="fn">${esc(m.cobertura)}</div><div class="fr">com ${esc(m.recheio.toLowerCase())}</div><div class="fp">${brl(m.price)}</div></div></button>`).join("");
 }
 
-// realce do chip conforme a rolagem
+function row(m) {
+  const q = cart[m.id] || 0;
+  return `<article class="row-item${m.available ? "" : " off"}" id="it-${m.id}" data-name="${esc(norm(`${m.cobertura} ${m.recheio}`))}">
+    <button type="button" class="ri-main" data-item="${m.id}" aria-label="${esc(itemName(m))}, ${m.available ? brl(m.price) : "volta em breve"}">
+      <span class="ri-txt"><span class="ri-name">${esc(m.cobertura)}</span>
+        <span class="ri-desc">recheio de <em>${esc(m.recheio.toLowerCase())}</em></span>
+        ${m.available ? `<span class="ri-price">${brl(m.price)}</span>` : '<span class="soon">Volta em breve</span>'}</span>
+      <span class="ri-ph"><img src="${esc(m.img)}" alt="" width="108" height="108" loading="lazy">${q ? `<span class="ri-qty">${q}</span>` : ""}</span>
+    </button>
+    ${m.available ? `<button type="button" class="ri-add" data-quick="${m.id}" aria-label="Adicionar 1 ${esc(itemName(m))}">${PLUS}</button>` : ""}
+  </article>`;
+}
+
+function renderMenu() {
+  $("menu").innerHTML = groupsWithItems().map((g) => {
+    const items = settings.menu.filter((m) => m.group === g.id).sort((a, b) => Number(b.available) - Number(a.available));
+    const [first, ...rest] = g.title.split(" ");
+    return `<section class="block grp" id="g-${g.id}" data-group="${g.id}">
+      <div class="grp-h"><h2>${esc(first)} <em>${esc(rest.join(" "))}</em></h2></div>
+      ${g.sub ? `<p class="grp-sub">${esc(g.sub)}</p>` : ""}
+      <div class="rows">${items.map(row).join("")}</div></section>`;
+  }).join("");
+}
+
+function refreshRow(id) {
+  const m = byId(id); const el = $(`it-${id}`);
+  if (m && el) el.outerHTML = row(m);
+  applySearch();
+}
+
+// realce da categoria conforme a rolagem
 const io = new IntersectionObserver((entries) => {
   for (const e of entries) {
     if (!e.isIntersecting) continue;
-    document.querySelectorAll(".chip").forEach((c) => c.classList.toggle("on", c.dataset.chip === e.target.dataset.group));
-    document.querySelector(".chip.on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    document.querySelectorAll(".cat").forEach((c) => c.classList.toggle("on", c.dataset.cat === e.target.dataset.group));
   }
-}, { rootMargin: "-40% 0px -55% 0px" });
-$("moreBtn").addEventListener("click", () => closeSheet());
-const observeGroups = () => document.querySelectorAll(".group").forEach((g) => io.observe(g));
+}, { rootMargin: "-35% 0px -60% 0px" });
+function observeGroups() { document.querySelectorAll(".grp").forEach((g) => io.observe(g)); }
 
-// ---------- sacola ----------
+// busca
+function applySearch() {
+  const q = norm($("search").value.trim());
+  $("searchX").hidden = !q;
+  $("featBlock").hidden = Boolean(q) || !settings.menu.some((m) => m.available);
+  $("cats").hidden = Boolean(q);
+  let any = false;
+  document.querySelectorAll(".grp").forEach((g) => {
+    let n = 0;
+    g.querySelectorAll(".row-item").forEach((r) => { const hit = !q || r.dataset.name.includes(q); r.hidden = !hit; if (hit) n += 1; });
+    g.hidden = n === 0; any ||= n > 0;
+  });
+  $("noResults").hidden = any;
+}
+$("search").addEventListener("input", applySearch);
+const clearSearch = () => { $("search").value = ""; applySearch(); };
+$("searchX").addEventListener("click", () => { clearSearch(); $("search").focus(); });
+$("clearSearch").addEventListener("click", clearSearch);
+
+// ---------- sacola: contas ----------
 const count = () => Object.values(cart).reduce((s, n) => s + n, 0);
 const subtotal = () => Object.entries(cart).reduce((s, [id, n]) => s + (byId(id)?.price || 0) * n, 0);
-function bairroValue() {
-  const v = $("f-bairro").value;
-  return v === OTHER ? $("f-bairro-other").value.trim() : v;
-}
+function bairroValue() { const v = $("f-bairro").value; return v === OTHER ? $("f-bairro-other").value.trim() : v; }
 function currentFee() { const b = bairroValue(); return b ? feeFor(settings, b) : null; }
 function cartTotal() { return Math.round((subtotal() + (currentFee() || 0)) * 100) / 100; }
 
-function change(id, delta) {
+function setQty(id, qty) {
   const m = byId(id);
   if (!m || !m.available) return;
-  const next = Math.max(0, Math.min(200, (cart[id] || 0) + delta));
-  if (next) cart[id] = next; else delete cart[id];
-  save(CART_KEY, cart);
-  const el = $(`it-${id}`);
-  if (el) {
-    const focusInc = document.activeElement?.dataset?.inc === id;
-    el.outerHTML = card(m);
-    if (focusInc) $(`it-${id}`).querySelector("[data-inc]")?.focus();
-  }
-  if (!count() && step > 1) goStep(1);
-  renderAll();
+  qty = Math.max(0, Math.min(200, qty));
+  if (qty) cart[id] = qty; else { delete cart[id]; delete notes[id]; }
+  save(CART_KEY, cart); save(NOTES_KEY, notes);
+  refreshRow(id);
+  renderBag();
+  if (!$("flow").hidden) renderFlow();
 }
 
-function renderLines() {
-  const entries = Object.entries(cart);
-  $("emptyCart").hidden = entries.length > 0;
-  $("lines").innerHTML = entries.map(([id, n]) => {
-    const m = byId(id);
-    return `<div class="line"><img src="${esc(m.img)}" alt=""><div class="n">${esc(m.cobertura)}<small>${esc(m.recheio)} · ${n > 1 ? `${n} × ${brl(m.price)} = <b>${brl(m.price * n)}</b>` : brl(m.price)}</small></div>
-      <div class="step-ctl"><button type="button" data-dec="${id}" aria-label="Tirar um">${MINUS}</button><b>${n}</b><button type="button" data-inc="${id}" aria-label="Pôr mais um">${PLUS}</button></div></div>`;
-  }).join("");
-}
-
-function renderTotals() {
+function renderBag() {
   const n = count();
-  $("bar").hidden = n === 0 || !$("panel").hidden;
-  $("barCount").textContent = n;
-  $("barTotal").textContent = brl(subtotal());
-  const fee = currentFee();
-  if (step === 1 || !bairroValue()) {
-    $("totals").innerHTML = `<div class="t"><span>Alfajores</span><span>${brl(subtotal())}</span></div>${n ? "<div><span>+ taxa de entrega no próximo passo</span></div>" : ""}`;
+  $("bagCount").textContent = n;
+  $("bagTotal").textContent = brl(subtotal());
+  $("tabBadge").textContent = n; $("tabBadge").hidden = n === 0;
+  $("bagbar").hidden = n === 0 || view === "profile";
+  $("app").classList.toggle("has-bag", !$("bagbar").hidden);
+}
+
+function bump() {
+  for (const el of [$("tabBadge"), $("bagCount")]) { el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump"); }
+}
+
+// alfajor "voando" até a sacola
+function flyFrom(img) {
+  if (!img || reduced()) { bump(); return; }
+  const target = (!$("bagbar").hidden ? $("bagbar").querySelector(".bag-ico") : $("tabBag")).getBoundingClientRect();
+  const r = img.getBoundingClientRect();
+  const f = document.createElement("img");
+  f.src = img.currentSrc || img.src; f.className = "fly"; f.alt = "";
+  const size = 56;
+  f.style.left = `${r.left + r.width / 2 - size / 2}px`; f.style.top = `${r.top + r.height / 2 - size / 2}px`;
+  document.body.append(f);
+  const dx = target.left + target.width / 2 - (r.left + r.width / 2);
+  const dy = target.top + target.height / 2 - (r.top + r.height / 2);
+  requestAnimationFrame(() => requestAnimationFrame(() => { f.style.transform = `translate(${dx}px,${dy}px) scale(.35)`; f.style.opacity = ".5"; }));
+  f.addEventListener("transitionend", () => { f.remove(); bump(); }, { once: true });
+  setTimeout(() => f.remove(), 1200);
+}
+
+// ---------- folha do item ----------
+let sheetItem = null;
+let sheetQty = 1;
+
+function openItem(id) {
+  const m = byId(id);
+  if (!m) return;
+  sheetItem = m;
+  const inCart = cart[id] || 0;
+  sheetQty = inCart || 1;
+  $("itImg").src = m.img; $("itImg").alt = `Alfajor de ${m.cobertura} com recheio de ${m.recheio}`;
+  $("itName").textContent = itemName(m);
+  $("itDesc").textContent = `Alfajor artesanal de ${m.cobertura.toLowerCase()} com recheio de ${m.recheio.toLowerCase()}. Feito à mão pela UBA.`;
+  $("itPrice").textContent = m.available ? brl(m.price) : "Volta em breve";
+  $("itNote").value = notes[id] || ""; noteCount();
+  $("itNote").closest(".item-body").querySelector(".obs-label").hidden = !m.available;
+  $("itNote").hidden = !m.available;
+  $("itemScroll").scrollTop = 0;
+  syncItemBar();
+  showSheet($("itemSheet"), $("itemScrim"));
+}
+function syncItemBar() {
+  const m = sheetItem; const inCart = cart[m.id] || 0;
+  $("itQty").textContent = sheetQty;
+  $("itMinus").disabled = sheetQty <= (inCart ? 0 : 1);
+  const add = $("itAdd");
+  add.disabled = false;
+  if (!m.available) { $("itAddTxt").textContent = "Volta em breve"; $("itAddTotal").textContent = ""; add.disabled = true; return; }
+  if (inCart && sheetQty === 0) { $("itAddTxt").textContent = "Remover da sacola"; $("itAddTotal").textContent = ""; return; }
+  $("itAddTxt").textContent = inCart ? "Atualizar" : "Adicionar";
+  $("itAddTotal").textContent = brl(m.price * sheetQty);
+}
+const noteCount = () => { $("itNoteCount").textContent = `${$("itNote").value.length}/100`; };
+$("itNote").addEventListener("input", noteCount);
+$("itMinus").addEventListener("click", () => { sheetQty = Math.max(0, sheetQty - 1); syncItemBar(); });
+$("itPlus").addEventListener("click", () => { sheetQty = Math.min(200, sheetQty + 1); syncItemBar(); });
+$("itAdd").addEventListener("click", () => {
+  const m = sheetItem; const had = cart[m.id] || 0;
+  const note = $("itNote").value.trim();
+  if (sheetQty && note) notes[m.id] = note; else delete notes[m.id];
+  setQty(m.id, sheetQty);
+  hideSheet($("itemSheet"), $("itemScrim"));
+  if (sheetQty > had) flyFrom($("itImg"));
+  else if (!sheetQty) toast("Removido da sacola");
+});
+
+function showSheet(sheet, scrim) {
+  scrim.hidden = false; sheet.hidden = false; document.body.classList.add("lock");
+  requestAnimationFrame(() => requestAnimationFrame(() => { scrim.classList.add("show"); sheet.classList.add("show"); }));
+  sheet.querySelector("button, textarea")?.focus({ preventScroll: true });
+}
+function hideSheet(sheet, scrim) {
+  sheet.classList.remove("show"); scrim.classList.remove("show"); sheet.style.transform = "";
+  setTimeout(() => { sheet.hidden = true; scrim.hidden = true; if ($("flow").hidden) document.body.classList.remove("lock"); }, reduced() ? 0 : 340);
+}
+document.querySelectorAll("[data-close-item]").forEach((b) => b.addEventListener("click", () => hideSheet($("itemSheet"), $("itemScrim"))));
+$("itemScrim").addEventListener("click", () => hideSheet($("itemSheet"), $("itemScrim")));
+$("infoScrim").addEventListener("click", () => hideSheet($("sheet-info"), $("infoScrim")));
+document.querySelectorAll("[data-close-info]").forEach((b) => b.addEventListener("click", () => hideSheet($("sheet-info"), $("infoScrim"))));
+const openInfo = () => showSheet($("sheet-info"), $("infoScrim"));
+
+// arrastar para baixo fecha a folha do item
+(function dragToClose(sheet, handleSel) {
+  let y0 = null; let dy = 0; let t0 = 0;
+  const start = (e) => {
+    const onHandle = e.target.closest(handleSel);
+    const atTop = $("itemScroll").scrollTop <= 0 && e.target.closest(".item-ph");
+    if (!onHandle && !atTop) return;
+    y0 = e.clientY; dy = 0; t0 = performance.now(); sheet.classList.add("drag");
+    sheet.setPointerCapture?.(e.pointerId);
+  };
+  const move = (e) => { if (y0 === null) return; dy = Math.max(0, e.clientY - y0); sheet.style.transform = `translateY(${dy}px)`; };
+  const end = () => {
+    if (y0 === null) return;
+    sheet.classList.remove("drag");
+    const fast = dy / Math.max(1, performance.now() - t0) > 0.6;
+    if (dy > 120 || (fast && dy > 30)) hideSheet(sheet, $("itemScrim"));
+    else sheet.style.transform = "";
+    y0 = null;
+  };
+  sheet.addEventListener("pointerdown", start);
+  sheet.addEventListener("pointermove", move);
+  sheet.addEventListener("pointerup", end);
+  sheet.addEventListener("pointercancel", end);
+})($("itemSheet"), "#itemGrab");
+
+// ---------- cliques gerais ----------
+document.addEventListener("click", (e) => {
+  const quick = e.target.closest("[data-quick]");
+  if (quick) {
+    const id = quick.dataset.quick;
+    setQty(id, (cart[id] || 0) + 1);
+    flyFrom($(`it-${id}`)?.querySelector(".ri-ph img"));
     return;
   }
-  $("totals").innerHTML = `<div><span>Alfajores</span><span>${brl(subtotal())}</span></div>
-    <div><span>Entrega</span><span>${fee === null ? "—" : fee ? brl(fee) : "grátis"}</span></div>
-    <div class="t"><span>Total</span><span>${brl(cartTotal())}</span></div>`;
-}
+  const item = e.target.closest("[data-item]");
+  if (item) { openItem(item.dataset.item); return; }
+  const cat = e.target.closest("[data-cat]");
+  if (cat) {
+    const g = $(`g-${cat.dataset.cat}`);
+    if (g) window.scrollTo({ top: g.getBoundingClientRect().top + window.scrollY - 70, behavior: reduced() ? "auto" : "smooth" });
+    return;
+  }
+  const go = e.target.closest("[data-go]");
+  if (go) { goView(go.dataset.go); return; }
+  if (e.target.closest("[data-bag]")) { openFlow("order"); return; }
+  if (e.target.closest("[data-open-info]")) { openInfo(); return; }
+  const edit = e.target.closest("[data-edit]");
+  if (edit) { skippedEntrega = false; goStep(Number(edit.dataset.edit), true); return; }
+  const rep = e.target.closest("[data-repeat]");
+  if (rep) { repeatOrder(Number(rep.dataset.repeat)); return; }
+  const tr = e.target.closest("[data-track]");
+  if (tr) { const h = history.find((x) => x.id === Number(tr.dataset.track)); if (h) showDone(h, false); }
+});
+$("state").addEventListener("click", openInfo);
+$("bell").addEventListener("click", openInfo);
+$("bagbar").addEventListener("click", () => openFlow("order"));
+$("addrChip").addEventListener("click", () => openFlow("profile"));
+$("editProfile").addEventListener("click", () => openFlow("profile"));
 
-function renderAll() {
-  renderLines(); renderStepper(); renderTotals(); syncPayment();
-  if (step === 3) renderAddr();
-}
-
-// ---------- etapas ----------
-function renderStepper() {
-  document.querySelectorAll("#steps i").forEach((d) => {
-    const n = Number(d.dataset.s);
-    d.classList.toggle("done", n < step); d.classList.toggle("cur", n === step);
+function goView(v) {
+  view = v;
+  document.querySelectorAll(".view").forEach((el) => { el.hidden = el.dataset.view !== v; });
+  document.querySelectorAll(".tab[data-go]").forEach((t) => {
+    const on = t.dataset.go === v; t.classList.toggle("on", on);
+    if (on) t.setAttribute("aria-current", "page"); else t.removeAttribute("aria-current");
   });
-  document.querySelectorAll(".step").forEach((el) => { el.hidden = Number(el.dataset.step) !== step; });
-  $("stepTitle").textContent = STEP_TITLES[step];
-  $("back").setAttribute("aria-label", step === 1 ? "Fechar sacola" : "Voltar");
-  const next = $("next");
-  const empty = !count();
-  const closedLabel = status.next ? `Fechado · abre ${status.next.label} ${status.next.opens}h` : "Loja fechada agora";
-  if (empty) next.textContent = "Escolha seus alfajores";
-  else if (step === 3) next.textContent = status.open ? `Fazer pedido · ${brl(cartTotal())}` : closedLabel;
-  else next.textContent = "Continuar";
-  next.disabled = empty || (step === 3 && !status.open);
+  window.scrollTo(0, 0);
+  if (v === "orders") { renderOrders(); refreshOrders(); }
+  if (v === "profile") renderProfile();
+  renderBag();
 }
 
-function showErr(msg, field) {
-  $("err").textContent = msg || "";
-  document.querySelectorAll(".bad").forEach((el) => el.classList.remove("bad"));
-  if (field) { const el = $(field); el?.classList.add("bad"); el?.focus(); }
+// ---------- fluxo: sacola → entrega → pagamento ----------
+const TITLES = { 1: "Sacola", 2: "Onde entregar?", 3: "Pagamento" };
+
+function openFlow(m) {
+  mode = m;
+  const f = $("flow");
+  f.hidden = false; document.body.classList.add("lock");
+  requestAnimationFrame(() => requestAnimationFrame(() => f.classList.add("show")));
+  if (mode === "profile") { $("steps").hidden = true; goStep(2); }
+  else { $("steps").hidden = false; goStep(1); }
+  setTimeout(() => $("back").focus({ preventScroll: true }), 50);
+}
+function closeFlow() {
+  const f = $("flow");
+  f.classList.remove("show");
+  setTimeout(() => { f.hidden = true; document.body.classList.remove("lock"); }, reduced() ? 0 : 360);
+  renderBag();
 }
 
-function validateStep(s) {
-  if (s === 1) return count() ? null : ["Sua sacola está vazia."];
-  if (s === 2) {
-    const v = (id) => $(id).value.trim();
-    if (v("f-name").length < 2) return ["Qual é o seu nome?", "f-name"];
-    if (v("f-phone").replace(/\D/g, "").length < 10) return ["Coloque seu WhatsApp com DDD, tipo (88) 9 9999-9999.", "f-phone"];
-    if (v("f-street").length < 3) return ["Falta o nome da rua.", "f-street"];
-    if (!v("f-number")) return ["Falta o número da casa (ou escreva S/N).", "f-number"];
-    if (!$("f-bairro").value) return ["Escolha o seu bairro.", "f-bairro"];
-    if (bairroValue().length < 2) return ["Digite o nome do seu bairro.", "f-bairro-other"];
-    if (currentFee() === null) return ["Ainda não entregamos nesse bairro. Chame a gente no WhatsApp.", "f-bairro"];
-    return null;
-  }
-  if (s === 3) {
-    const method = document.querySelector('input[name="method"]:checked')?.value;
-    if (!method) return ["Escolha como vai pagar."];
-    const { errors } = buildOrder(settings, readForm(), { pixOnline });
-    if (errors.length) return [errors[0], errors[0].includes("troco") && document.querySelector('input[name="needsChange"]:checked')?.value === "sim" ? "f-change" : null];
-    return null;
-  }
-  return null;
-}
-
-function goStep(s) {
-  step = s; showErr("");
-  renderAll();
+function goStep(s, backwards = false) {
+  const prev = step; step = s; showErr("");
+  document.querySelectorAll(".step").forEach((el) => {
+    const on = Number(el.dataset.step) === step;
+    el.hidden = !on;
+    if (on) { el.classList.toggle("back", backwards || s < prev); el.style.animation = "none"; void el.offsetWidth; el.style.animation = ""; }
+  });
   $("form").scrollTop = 0;
+  renderFlow();
   if (s === 2) {
     const first = [...document.querySelectorAll('.step[data-step="2"] input')].find((i) => !i.value && !i.classList.contains("hidden"));
     first?.focus({ preventScroll: true });
   }
 }
 
+function renderFlow() {
+  $("flowTitle").textContent = mode === "profile" ? "Meus dados" : TITLES[step];
+  $("entregaLead").textContent = mode === "profile" ? "Fica salvo neste aparelho para os próximos pedidos." : "Só falta saber pra onde levar.";
+  document.querySelectorAll("#steps i").forEach((d) => {
+    const n = Number(d.dataset.s); d.classList.toggle("ok", n < step); d.classList.toggle("cur", n === step);
+  });
+  renderLines(); renderTotals(); syncPayment();
+  if (step === 3) renderAddr();
+  const next = $("next");
+  const empty = !count();
+  const closedLabel = status.next ? `Fechado · abre ${status.next.label} às ${status.next.opens}h` : "Loja fechada agora";
+  if (mode === "profile") { next.textContent = "Salvar"; next.disabled = false; return; }
+  if (empty) next.textContent = "Escolha seus alfajores";
+  else if (step === 3) next.textContent = status.open ? `Fazer pedido · ${brl(cartTotal())}` : closedLabel;
+  else next.textContent = `Continuar`;
+  next.disabled = empty || (step === 3 && !status.open);
+}
+
+function renderLines() {
+  const entries = Object.entries(cart);
+  $("emptyBag").hidden = entries.length > 0;
+  $("lines").innerHTML = entries.map(([id, n]) => {
+    const m = byId(id);
+    return `<div class="line"><img src="${esc(m.img)}" alt="" width="56" height="56">
+      <div class="n">${esc(m.cobertura)}<small>recheio de ${esc(m.recheio.toLowerCase())}</small>${notes[id] ? `<span class="ln-note">“${esc(notes[id])}”</span>` : ""}</div>
+      <div class="line-right"><span class="lp">${brl(m.price * n)}</span>
+        <div class="qty"><button type="button" data-lminus="${id}" aria-label="Tirar um ${esc(itemName(m))}">${MINUS}</button><b>${n}</b><button type="button" data-lplus="${id}" aria-label="Pôr mais um ${esc(itemName(m))}">${PLUS}</button></div></div></div>`;
+  }).join("");
+}
+$("lines").addEventListener("click", (e) => {
+  const p = e.target.closest("[data-lplus]"); const mi = e.target.closest("[data-lminus]");
+  if (p) { setQty(p.dataset.lplus, (cart[p.dataset.lplus] || 0) + 1); bump(); }
+  if (mi) setQty(mi.dataset.lminus, (cart[mi.dataset.lminus] || 0) - 1);
+});
+
+function renderTotals() {
+  if (mode === "profile") { $("totals").innerHTML = ""; return; }
+  const fee = currentFee();
+  if (step === 1 || !bairroValue()) {
+    const known = bairroValue() && fee !== null;
+    $("totals").innerHTML = `<div><span>Subtotal</span><span>${brl(subtotal())}</span></div>
+      ${count() ? `<div class="hint"><span>${known ? `Entrega para ${esc(bairroValue())}` : "Taxa de entrega"}</span><span>${known ? (fee ? brl(fee) : "grátis") : "no próximo passo"}</span></div>` : ""}`;
+    return;
+  }
+  $("totals").innerHTML = `<div><span>Subtotal</span><span>${brl(subtotal())}</span></div>
+    <div><span>Entrega</span><span>${fee === null ? "—" : fee ? brl(fee) : "grátis"}</span></div>
+    <div class="t"><span>Total</span><span>${brl(cartTotal())}</span></div>`;
+}
+
+function showErr(msg, field) {
+  $("err").textContent = msg || "";
+  document.querySelectorAll(".bad").forEach((el) => { if (el.id !== "changeInfo") el.classList.remove("bad"); });
+  if (field) { const el = $(field); el?.classList.add("bad"); el?.focus(); }
+}
+
+function validateEntrega() {
+  const v = (id) => $(id).value.trim();
+  if (v("f-name").length < 2) return ["Qual é o seu nome?", "f-name"];
+  if (v("f-phone").replace(/\D/g, "").length < 10) return ["Coloque seu WhatsApp com DDD, tipo (88) 9 9999-9999.", "f-phone"];
+  if (v("f-street").length < 3) return ["Falta o nome da rua.", "f-street"];
+  if (!v("f-number")) return ["Falta o número da casa (ou escreva S/N).", "f-number"];
+  if (!$("f-bairro").value) return ["Escolha o seu bairro.", "f-bairro"];
+  if (bairroValue().length < 2) return ["Digite o nome do seu bairro.", "f-bairro-other"];
+  if (currentFee() === null) return ["Ainda não entregamos nesse bairro. Chame a gente no WhatsApp.", "f-bairro"];
+  return null;
+}
+function validatePagamento() {
+  const method = document.querySelector('input[name="method"]:checked')?.value;
+  if (!method) return ["Escolha como vai pagar."];
+  if (method === "dinheiro" && !document.querySelector('input[name="needsChange"]:checked')) return ["Precisa de troco? Marque sim ou não."];
+  const { errors } = buildOrder(settings, readForm(), { pixOnline });
+  if (errors.length) return [errors[0], /troco/i.test(errors[0]) && $("changeMore").hidden === false ? "f-change" : null];
+  return null;
+}
+
 $("next").addEventListener("click", () => {
+  if (mode === "profile") {
+    const bad = validateEntrega();
+    if (bad) { showErr(bad[0], bad[1]); return; }
+    saveMe(); renderProfile(); closeFlow(); toast("Dados salvos ✓");
+    return;
+  }
   if (step === 1) {
     if (!count()) return;
-    // Cliente que já pediu antes: pula direto para o pagamento, com o endereço salvo.
-    skippedEntrega = !validateStep(2);
+    skippedEntrega = !validateEntrega(); // quem já pediu vai direto pro pagamento
     goStep(skippedEntrega ? 3 : 2);
   } else if (step === 2) {
-    const bad = validateStep(2);
+    const bad = validateEntrega();
     if (bad) { showErr(bad[0], bad[1]); return; }
-    saveMe(); skippedEntrega = false;
-    goStep(3);
+    saveMe(); skippedEntrega = false; goStep(3);
   } else {
-    const bad = validateStep(3);
+    const bad = validatePagamento();
     if (bad) { showErr(bad[0], bad[1]); return; }
     submit();
   }
 });
 $("back").addEventListener("click", () => {
-  if (step === 1) closeSheet();
-  else goStep(step === 3 && skippedEntrega ? 1 : step - 1);
+  if (mode === "profile" || step === 1) closeFlow();
+  else goStep(step === 3 && skippedEntrega ? 1 : step - 1, true);
 });
-
-function openSheet() {
-  $("panel").hidden = false; document.body.classList.add("lock"); $("bar").hidden = true;
-  goStep(1);
-  $("next").focus({ preventScroll: true });
-}
-function closeSheet() { $("panel").hidden = true; document.body.classList.remove("lock"); renderTotals(); }
-$("openCart").addEventListener("click", openSheet);
-$("panel").addEventListener("click", (e) => { if (e.target === $("panel")) closeSheet(); });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("panel").hidden) closeSheet(); });
-
-document.addEventListener("click", (e) => {
-  const inc = e.target.closest("[data-inc]"); const dec = e.target.closest("[data-dec]");
-  if (inc) change(inc.dataset.inc, 1);
-  if (dec) change(dec.dataset.dec, -1);
-  const chip = e.target.closest("[data-chip]");
-  if (chip) $(`g-${chip.dataset.chip}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-  const edit = e.target.closest("[data-edit]");
-  if (edit) { skippedEntrega = false; goStep(Number(edit.dataset.edit)); }
+$("addMore").addEventListener("click", () => { closeFlow(); goView("home"); });
+$("emptyGo").addEventListener("click", () => { closeFlow(); goView("home"); });
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if (!$("itemSheet").hidden) hideSheet($("itemSheet"), $("itemScrim"));
+  else if (!$("sheet-info").hidden) hideSheet($("sheet-info"), $("infoScrim"));
+  else if (!$("flow").hidden) closeFlow();
 });
 
 // ---------- entrega ----------
@@ -275,8 +503,8 @@ function fillBairros() {
   syncBairro();
 }
 function syncBairro() { $("f-bairro-other").classList.toggle("hidden", $("f-bairro").value !== OTHER); }
-$("f-bairro").addEventListener("change", () => { syncBairro(); if ($("f-bairro").value === OTHER) $("f-bairro-other").focus(); renderAll(); });
-$("f-bairro-other").addEventListener("input", renderAll);
+$("f-bairro").addEventListener("change", () => { syncBairro(); if ($("f-bairro").value === OTHER) $("f-bairro-other").focus(); renderFlow(); });
+$("f-bairro-other").addEventListener("input", renderFlow);
 
 function fillMe() {
   const me = load(ME_KEY, {});
@@ -305,9 +533,19 @@ function saveMe(withPay = false) {
   });
 }
 
+function renderProfile() {
+  const me = load(ME_KEY, {});
+  const name = (me.name || "").trim();
+  $("avatar").textContent = name ? name.split(/\s+/).slice(0, 2).map((p) => p[0]).join("").toUpperCase() : "🙂";
+  $("profName").textContent = name ? `Olá, ${name.split(/\s+/)[0]}!` : "Olá!";
+  $("profPhone").textContent = me.phone || "Seus dados ficam salvos só neste aparelho.";
+  $("profAddr").textContent = me.street ? `${me.street}, ${me.number} · ${me.bairro}` : "Ainda não preenchido";
+  $("addrChipText").textContent = me.street ? `${me.street}, ${me.number}` : "Informe seu endereço";
+}
+
 // ---------- pagamento ----------
 $("form").addEventListener("change", (e) => {
-  if (["method", "needsChange", "changeVia"].includes(e.target.name)) { showErr(""); syncPayment(); }
+  if (["method", "needsChange", "changeVia"].includes(e.target.name)) { showErr(""); syncPayment(); renderFlow(); }
 });
 $("f-change").addEventListener("input", syncPayment);
 $("form").addEventListener("input", (e) => { if (e.target.classList.contains("bad")) showErr(""); });
@@ -321,10 +559,9 @@ function syncPayment() {
   const checked = document.querySelector('input[name="method"]:checked');
   if (checked && checked.closest("label").hidden) checked.checked = false;
   let hint = "";
-  if (pixOnline && opts.onlyOnline) hint = `Pedidos a partir de ${brl(settings.onlineOnlyFrom)}: só Pix pelo site.`;
-  else if (pixOnline && !opts.online) hint = `Pix pelo site a partir de ${brl(settings.pixOnlineMin)}.`;
-  $("payHint").textContent = hint;
-  $("payHint").hidden = !hint;
+  if (pixOnline && opts.onlyOnline) hint = `Pedidos a partir de ${brl(settings.onlineOnlyFrom)}: só Pix pelo app.`;
+  else if (pixOnline && !opts.online) hint = `Pix pelo app a partir de ${brl(settings.pixOnlineMin)}.`;
+  $("payHint").textContent = hint; $("payHint").hidden = !hint;
 
   const method = document.querySelector('input[name="method"]:checked')?.value;
   const needs = document.querySelector('input[name="needsChange"]:checked')?.value === "sim";
@@ -337,11 +574,12 @@ function syncPayment() {
   info.classList.remove("bad");
   if (!forValue) info.textContent = "";
   else if (forValue <= total) { info.textContent = `Precisa ser mais que o total (${brl(total)}).`; info.classList.add("bad"); }
-  else info.textContent = `Troco: ${brl(forValue - total)} ${via === "pix" ? "no seu Pix" : "em dinheiro"}`;
+  else info.textContent = `Seu troco: ${brl(forValue - total)} ${via === "pix" ? "no seu Pix" : "em dinheiro"}`;
 }
 
 function readForm() {
   const f = new FormData($("form"));
+  const itemNotes = Object.entries(notes).filter(([id]) => cart[id]).map(([id, t]) => `${itemName(byId(id))}: ${t}`);
   return {
     customer: {
       name: f.get("name"), phone: f.get("phone"), street: f.get("street"), number: f.get("number"),
@@ -355,24 +593,21 @@ function readForm() {
       changeVia: f.get("changeVia"),
       changeKey: f.get("changeKey"),
     },
-    notes: f.get("notes"),
+    notes: [String(f.get("notes") || "").trim(), ...itemNotes].filter(Boolean).join(" | "),
   };
 }
 
-// ---------- endereço resumido ----------
 function renderAddr() {
   const c = readForm().customer;
-  $("addrText").innerHTML = `<b>${esc(c.name)}</b>${esc(c.street)}, ${esc(c.number)} · ${esc(c.bairro)}${c.complement ? `<br>${esc(c.complement)}` : ""}`;
+  $("addrText").innerHTML = `<b>${esc(c.street)}, ${esc(c.number)}</b>${esc(c.bairro)}${c.complement ? ` · ${esc(c.complement)}` : ""}<br>${esc(c.name)}`;
 }
-$("noteToggle").addEventListener("click", () => {
-  $("noteBox").hidden = false; $("noteToggle").hidden = true; $("f-notes").focus();
-});
+$("noteToggle").addEventListener("click", () => { $("noteBox").hidden = false; $("noteToggle").hidden = true; $("f-notes").focus(); });
 
 async function submit() {
   const input = readForm();
   const check = buildOrder(settings, input, { pixOnline });
   if (check.errors.length) { showErr(check.errors[0]); return; }
-  saveMe(true);
+  saveMe(true); renderProfile();
   const btn = $("next");
   btn.disabled = true; btn.textContent = "Enviando seu pedido…";
   try {
@@ -381,12 +616,16 @@ async function submit() {
     const data = await r.json().catch(() => ({}));
     if (r.status === 503) throw Object.assign(new Error("offline"), { offline: true });
     if (!r.ok) throw new Error(data.error || "Não deu pra enviar agora. Tente de novo.");
-    const last = { id: data.id, token: data.token, order: data.order, at: data.createdAt, pix: data.pix };
-    save(LAST_KEY, last);
-    cart = {}; save(CART_KEY, cart);
+    const entry = { id: data.id, token: data.token, order: data.order, at: data.createdAt, pix: data.pix, status: "novo" };
+    history = [entry, ...history.filter((h) => h.id !== entry.id)].slice(0, 20);
+    save(HIST_KEY, history); save(LAST_KEY, entry);
+    const bought = Object.keys(cart);
+    cart = {}; notes = {}; save(CART_KEY, cart); save(NOTES_KEY, notes);
     $("f-notes").value = ""; $("noteBox").hidden = true; $("noteToggle").hidden = false;
+    bought.forEach(refreshRow);
+    closeFlow(); renderBag(); renderOrders();
     step = 1;
-    showDone(last);
+    showDone(entry, true);
   } catch (error) {
     if (error.offline && settings.whatsapp) {
       // Sem banco: o pedido vai direto pelo WhatsApp da UBA.
@@ -394,85 +633,160 @@ async function submit() {
       toast("Abrimos o WhatsApp com o seu pedido. É só enviar!");
     } else showErr(error.offline ? "Não deu pra enviar agora. Chame a gente no WhatsApp." : error.message);
   } finally {
-    renderAll();
+    if (!$("flow").hidden) renderFlow();
   }
 }
 
-// ---------- pedido feito ----------
+// ---------- pedido feito / acompanhar ----------
 const STEPS = [
   ["novo", "Pedido enviado"], ["confirmado", "Confirmado pela UBA"], ["preparando", "Separando seus alfajores"],
   ["saiu", "Saiu para entrega"], ["entregue", "Entregue"],
 ];
 let poll = null;
+let tracking = null;
 
-function showDone(last) {
-  closeSheet();
-  $("shop").hidden = true; $("bar").hidden = true; $("done").hidden = false;
-  window.scrollTo(0, 0);
-  $("doneTitle").textContent = `Pedido #${last.id} recebido!`;
-  const o = last.order;
+function confetti() {
+  if (reduced()) return;
+  const box = $("confetti"); box.innerHTML = "";
+  const colors = ["#ffcf3f", "#ffffff", "#c9b6ff", "#ff9ec4", "#7be0a8"];
+  for (let i = 0; i < 46; i += 1) {
+    const c = document.createElement("i");
+    c.style.left = `${Math.random() * 100}%`;
+    c.style.background = colors[i % colors.length];
+    c.style.setProperty("--x", `${(Math.random() - 0.5) * 160}px`);
+    c.style.setProperty("--r", `${(Math.random() > 0.5 ? 1 : -1) * (360 + Math.random() * 540)}deg`);
+    c.style.setProperty("--d", `${1.8 + Math.random() * 1.4}s`);
+    c.style.setProperty("--delay", `${Math.random() * 0.5}s`);
+    if (i % 3 === 0) { c.style.width = "9px"; c.style.height = "9px"; c.style.borderRadius = "50%"; }
+    box.append(c);
+  }
+}
+
+function showDone(entry, fresh) {
+  tracking = entry;
+  $("done").hidden = false; $("done").scrollTop = 0; document.body.classList.add("lock");
+  $("doneTitle").textContent = fresh ? "Pedido feito!" : `Pedido #${entry.id}`;
+  $("doneSub").textContent = fresh ? `Número #${entry.id}. A gente já está vendo.` : "Acompanhe aqui, a tela atualiza sozinha.";
+  const mascot = document.querySelector(".done-mascot");
+  mascot.style.animation = "none"; void mascot.offsetWidth; mascot.style.animation = "";
+  if (fresh) confetti(); else $("confetti").innerHTML = "";
+  const o = entry.order;
   $("doneTotals").innerHTML = o.items.map((i) => `<div><span>${i.qty}× ${esc(i.name)}</span><span>${brl(i.total)}</span></div>`).join("")
     + `<div><span>Entrega</span><span>${o.fee ? brl(o.fee) : "grátis"}</span></div>`
     + `<div class="t"><span>Total</span><span>${brl(o.total)}</span></div>`
-    + `<div class="pm"><span class="muted">${esc(paymentText(o.payment))}</span></div>`;
+    + `<div class="pm"><span>${esc(paymentText(o.payment))}</span></div>`;
   $("doneWa").hidden = !settings.whatsapp;
-  if (settings.whatsapp) $("doneWa").href = `https://wa.me/${settings.whatsapp}?text=${encodeURIComponent(whatsappText(o, last.id))}`;
-  renderTimeline("novo");
-  renderPix(last.pix);
+  if (settings.whatsapp) $("doneWa").href = `https://wa.me/${settings.whatsapp}?text=${encodeURIComponent(whatsappText(o, entry.id))}`;
+  renderTimeline(entry.status || "novo", fresh);
+  renderPix(entry.pix);
   clearInterval(poll);
   const tick = async () => {
-    try {
-      const r = await fetch(`/api/track?id=${last.id}&t=${encodeURIComponent(last.token)}`, { cache: "no-store" });
-      if (!r.ok) return;
-      const d = await r.json();
-      renderTimeline(d.status);
-      renderPix(d.status === "cancelado" ? null : d.pix);
-      if (["entregue", "cancelado"].includes(d.status)) clearInterval(poll);
-    } catch { /* tenta de novo */ }
+    const d = await track(entry);
+    if (!d || tracking !== entry) return;
+    renderTimeline(d.status);
+    renderPix(d.status === "cancelado" ? null : d.pix);
+    if (FINAL.has(d.status)) clearInterval(poll);
   };
-  tick(); poll = setInterval(tick, last.pix && last.pix.status !== "pago" ? 5000 : 15000);
+  tick(); poll = setInterval(tick, entry.pix && entry.pix.status !== "pago" ? 5000 : 15000);
+}
+
+async function track(entry) {
+  try {
+    const r = await fetch(`/api/track?id=${entry.id}&t=${encodeURIComponent(entry.token)}`, { cache: "no-store" });
+    if (!r.ok) return null;
+    const d = await r.json();
+    entry.status = d.status; if (d.pix) entry.pix = d.pix;
+    save(HIST_KEY, history);
+    return d;
+  } catch { return null; }
 }
 
 let pixCode = "";
+let wasPaid = false;
 function renderPix(pix) {
   const box = $("pixBox");
   if (!pix || !pix.payload) { box.hidden = true; return; }
   box.hidden = false;
   pixCode = pix.payload;
   const paid = pix.status === "pago";
+  if (paid && !wasPaid && navigator.vibrate) navigator.vibrate(60);
+  wasPaid = paid;
   box.classList.toggle("paid", paid);
-  $("pixTitle").textContent = paid ? "Pix recebido ✓" : `Pague ${brl(pix.value)} com Pix`;
-  $("pixSub").textContent = paid ? "Obrigada! Seu pagamento já caiu." : "Leia o QR Code no app do seu banco ou copie o código.";
-  $("pixImg").hidden = paid || !pix.image;
-  $("pixCopy").hidden = paid;
+  $("pixTitle").textContent = paid ? "Pix recebido!" : `Pague ${brl(pix.value)} com Pix`;
+  $("pixSub").textContent = paid ? "Obrigada! Seu pagamento já caiu aqui." : "Leia o QR Code no app do seu banco ou copie o código.";
   if (pix.image && !paid) $("pixImg").src = `data:image/png;base64,${pix.image}`;
+  $("pixImg").hidden = !pix.image;
 }
 $("pixCopy").addEventListener("click", async () => {
-  try { await navigator.clipboard.writeText(pixCode); toast("Código Pix copiado!"); }
-  catch { toast("Não deu pra copiar. Use o QR Code."); }
+  try { await navigator.clipboard.writeText(pixCode); toast("Código Pix copiado!"); } catch { toast("Não deu pra copiar. Use o QR Code."); }
 });
 
-function renderTimeline(current) {
+function renderTimeline(current, fresh) {
   if (current === "cancelado") {
     $("doneSub").textContent = "Este pedido foi cancelado. Se tiver dúvida, chame a gente no WhatsApp.";
     $("timeline").innerHTML = ""; return;
   }
   const at = STEPS.findIndex(([s]) => s === current);
   $("timeline").innerHTML = STEPS.map(([, label], i) => `<li class="${i <= at ? "on" : ""}${i === at ? " now" : ""}"><i></i>${label}</li>`).join("");
-  $("doneSub").textContent = current === "entregue" ? "Bom apetite! Obrigada por pedir com a UBA 💜" : "Esta tela atualiza sozinha.";
+  if (current === "entregue") $("doneSub").textContent = "Entregue! Bom apetite 💜";
+  else if (!fresh && current !== "novo") $("doneSub").textContent = `${STATUS_LABEL[current]} · a tela atualiza sozinha.`;
 }
 
-$("again").addEventListener("click", () => {
-  clearInterval(poll);
-  $("done").hidden = true; $("shop").hidden = false;
-  $("trackLast").classList.remove("hidden");
-  renderMenu(); observeGroups(); step = 1; renderAll();
-});
-$("trackLast").addEventListener("click", () => { const last = load(LAST_KEY, null); if (last) showDone(last); });
+function closeDone() {
+  clearInterval(poll); tracking = null;
+  $("done").hidden = true; document.body.classList.remove("lock");
+  renderOrders();
+}
+$("doneClose").addEventListener("click", () => { closeDone(); goView("home"); });
+$("again").addEventListener("click", () => { closeDone(); goView("home"); });
+$("trackLast").addEventListener("click", () => { const h = history.find((x) => !FINAL.has(x.status)); if (h) showDone(h, false); });
 
-boot().then(observeGroups);
+// ---------- meus pedidos ----------
+const when = (iso) => new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Fortaleza" }).format(new Date(iso));
 
-// App instalável: guarda o visual para abrir rápido (nunca guarda /api).
+function renderOrders() {
+  $("ordersEmpty").hidden = history.length > 0;
+  $("ordersList").innerHTML = history.map((h) => {
+    const st = h.status || "novo";
+    const items = h.order.items.map((i) => `${i.qty}× ${esc(i.name)}`).join("<br>");
+    return `<article class="ocard"><div class="oc-top"><img src="/assets/img/icon-192.png" alt="" width="44" height="44">
+      <div><b>Pedido #${h.id}</b><small>${h.at ? when(h.at) : ""}</small></div><span class="ostat ${st}">${STATUS_LABEL[st] || st}</span></div>
+      <div class="oc-items">${items}</div><div class="oc-total">${brl(h.order.total)}</div>
+      <div class="oc-acts"><button type="button" data-track="${h.id}">${FINAL.has(st) ? "Ver detalhes" : "Acompanhar"}</button><button type="button" class="rep" data-repeat="${h.id}">Repetir pedido</button></div></article>`;
+  }).join("");
+  const active = history.find((h) => !FINAL.has(h.status || "novo"));
+  $("ordersDot").hidden = !active;
+  $("trackLast").hidden = !active;
+  if (active) $("trackLastText").textContent = `Pedido #${active.id} · ${STATUS_LABEL[active.status || "novo"]}`;
+}
+
+async function refreshOrders() {
+  const recent = history.filter((h) => !FINAL.has(h.status || "novo") && h.at && Date.now() - new Date(h.at).getTime() < 3 * 864e5).slice(0, 5);
+  if (!recent.length) return;
+  await Promise.all(recent.map(track));
+  renderOrders();
+}
+
+function repeatOrder(id) {
+  const h = history.find((x) => x.id === id);
+  if (!h) return;
+  let added = 0; let missing = 0;
+  for (const i of h.order.items) {
+    const m = byId(i.id);
+    if (m && m.available) { cart[i.id] = Math.min(200, (cart[i.id] || 0) + i.qty); added += i.qty; refreshRow(i.id); } else missing += 1;
+  }
+  save(CART_KEY, cart); renderBag();
+  if (!added) { toast("Esses sabores estão esgotados agora."); return; }
+  toast(missing ? "Adicionamos o que tem hoje. Alguns sabores estão esgotados." : "Itens de volta na sacola!");
+  bump(); openFlow("order");
+}
+
+// ---------- app instalável ----------
+let installEvt = null;
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; $("installRow").hidden = false; });
+$("installRow").addEventListener("click", async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice.catch(() => {}); installEvt = null; $("installRow").hidden = true; });
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
 }
+
+boot();
