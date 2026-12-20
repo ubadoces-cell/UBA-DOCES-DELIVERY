@@ -341,6 +341,21 @@ document.addEventListener("click", (e) => {
 });
 $("state").addEventListener("click", openInfo);
 $("bell").addEventListener("click", openInfo);
+
+/* tema claro/escuro: segue o celular até o cliente escolher no botão */
+const temaMQ = window.matchMedia("(prefers-color-scheme: dark)");
+function temaSalvo() { try { const t = localStorage.getItem("uba-tema"); return t === "claro" || t === "escuro" ? t : null; } catch { return null; } }
+function aplicaTema(t) {
+  document.documentElement.dataset.tema = t;
+  const m = document.querySelector('meta[name="theme-color"]');
+  if (m) m.content = t === "escuro" ? "#1a1230" : "#5a2bc4";
+}
+temaMQ.addEventListener("change", (e) => { if (!temaSalvo()) aplicaTema(e.matches ? "escuro" : "claro"); });
+$("temaBtn").addEventListener("click", () => {
+  const novo = document.documentElement.dataset.tema === "escuro" ? "claro" : "escuro";
+  try { localStorage.setItem("uba-tema", novo); } catch {}
+  aplicaTema(novo);
+});
 $("bagbar").addEventListener("click", () => openFlow("order"));
 $("addrChip").addEventListener("click", () => openFlow("profile"));
 $("editProfile").addEventListener("click", () => openFlow("profile"));

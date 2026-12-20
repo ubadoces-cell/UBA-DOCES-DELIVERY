@@ -563,3 +563,116 @@ input,textarea,select,[contenteditable]{-webkit-user-select:text;user-select:tex
 /* Bairro salvo que a loja desativou */
 .bairro-off{margin:8px 2px 0;padding:10px 12px;border-radius:12px;background:var(--bad-soft);color:var(--bad);font-size:13px;font-weight:700;line-height:1.35}
 .bairro-off[hidden]{display:none}
+
+/* ---------- botão de tema (sol <-> lua) ---------- */
+.tema-btn svg{width:22px;height:22px;overflow:visible}
+.tema-btn .tm-core,.tema-btn .tm-cut,.tema-btn .tm-rays{transform-box:fill-box;transform-origin:center;transition:transform .5s var(--ease),opacity .35s}
+.tema-btn .tm-core{transform:scale(.625)}
+.tema-btn .tm-cut{transform:translate(14px,-14px)}
+.tema-btn .tm-rays{transform-origin:12px 12px;transform-box:view-box}
+html[data-tema="escuro"] .tema-btn .tm-core{transform:rotate(-25deg) scale(1)}
+html[data-tema="escuro"] .tema-btn .tm-cut{transform:none}
+html[data-tema="escuro"] .tema-btn .tm-rays{transform:rotate(90deg) scale(.3);opacity:0}
+.tema-btn svg{transition:transform .5s var(--ease)}
+.tema-btn:active svg{transform:rotate(30deg)}
+
+/* ---------- MODO ESCURO ---------- */
+html[data-tema="escuro"]{
+  color-scheme:dark;
+  --p-soft:#2a1f47;--p-line:#44338a;
+  --bg:#120d1f;--card:#1d1630;--ink:#f2eefc;--ink2:#d3cae9;--muted:#a59cc0;--line:#2e2545;
+  --ok:#3fd69a;--ok-soft:#10301f;--bad:#ff6b82;--bad-soft:#3a1420;--warn:#ffb54a;
+  --p-text:#b79cff;--p-deep:#24104f;
+  --sh1:0 1px 2px rgba(0,0,0,.4),0 4px 14px rgba(0,0,0,.28);
+  --sh2:0 10px 30px rgba(0,0,0,.55);
+}
+html[data-tema="escuro"] body{background:var(--bg)}
+@media (min-width:560px){
+  html[data-tema="escuro"] body{background:
+    radial-gradient(900px 600px at 10% 0%,#2a1b55 0,transparent 60%),
+    radial-gradient(800px 600px at 100% 100%,#33250a 0,transparent 55%),#0b0714}
+  html[data-tema="escuro"] .app{box-shadow:0 0 0 1px rgba(255,255,255,.06),0 30px 80px -30px rgba(0,0,0,.8)}
+}
+html[data-tema="escuro"] .top{background:linear-gradient(160deg,#4a2a9a,#3a1c82 55%,#220f55)}
+html[data-tema="escuro"] .page-h,html[data-tema="escuro"] .done-h{background:linear-gradient(160deg,#4a2a9a,#3a1c82 55%,#220f55)}
+html[data-tema="escuro"] .bell .dot{box-shadow:0 0 0 2px #3a1c82}
+html[data-tema="escuro"] .addr-chip>svg:first-child circle{fill:#3a1c82}
+/* textos de destaque em roxo claro */
+html[data-tema="escuro"] .store-facts svg,
+html[data-tema="escuro"] .cat.on,
+html[data-tema="escuro"] .block-h em,html[data-tema="escuro"] .grp-h h2 em,
+html[data-tema="escuro"] .feat-card .fp,
+html[data-tema="escuro"] .no-results button,
+html[data-tema="escuro"] .foot a,
+html[data-tema="escuro"] .mi,
+html[data-tema="escuro"] .ostat,
+html[data-tema="escuro"] .oc-acts button,
+html[data-tema="escuro"] .btn-ghost,
+html[data-tema="escuro"] .link,
+html[data-tema="escuro"] .item-price,
+html[data-tema="escuro"] .obs-label em,
+html[data-tema="escuro"] .qty button,
+html[data-tema="escuro"] .ri-add,
+html[data-tema="escuro"] .tab.on,
+html[data-tema="escuro"] .hours .today,html[data-tema="escuro"] .hours .today span,
+html[data-tema="escuro"] .line .n .ln-note,
+html[data-tema="escuro"] .seg input:checked+span,
+html[data-tema="escuro"] .pi,
+html[data-tema="escuro"] .geo-txt b,
+html[data-tema="escuro"] .geo-acts a,html[data-tema="escuro"] .geo-acts button,
+html[data-tema="escuro"] .timeline li.now{color:var(--p-text)}
+html[data-tema="escuro"] .geo-acts #geoDel{color:var(--muted)}
+html[data-tema="escuro"] .geo.ok .geo-txt b{color:var(--ok)}
+html[data-tema="escuro"] .geo.err .geo-txt b{color:var(--bad)}
+html[data-tema="escuro"] .ostat.entregue{color:var(--ok)}
+html[data-tema="escuro"] .ostat.cancelado{color:var(--bad)}
+html[data-tema="escuro"] .ostat.novo{background:#3a2c08;color:#ffd36b}
+html[data-tema="escuro"] .pay label:has(input:checked) .pi{background:var(--p);color:#fff}
+html[data-tema="escuro"] .addr-card .pin{background:var(--p);color:var(--p)}
+/* superfícies que eram brancas */
+html[data-tema="escuro"] .notice,html[data-tema="escuro"] .info-notice{background:#33270a;border-color:#6b5316;color:#ffdf8a}
+html[data-tema="escuro"] .search-wrap{background:linear-gradient(var(--bg) 80%,rgba(18,13,31,0))}
+html[data-tema="escuro"] .cat img{border-color:var(--card)}
+html[data-tema="escuro"] .sk{background:#261d3d!important}
+html[data-tema="escuro"] .sk::after{background:linear-gradient(90deg,transparent,rgba(255,255,255,.08),transparent)}
+html[data-tema="escuro"] .ri-add{background:#2a2145;box-shadow:0 4px 12px rgba(0,0,0,.45)}
+html[data-tema="escuro"] .tabs{background:rgba(24,17,40,.94)}
+html[data-tema="escuro"] .btn-y[disabled]{background:#2b2342;color:#7d739a}
+html[data-tema="escuro"] .avatar{background:var(--card);color:var(--p-text)}
+html[data-tema="escuro"] .scrim{background:rgba(0,0,0,.62)}
+html[data-tema="escuro"] .sheet{box-shadow:0 -10px 40px rgba(0,0,0,.6);border-top:1px solid var(--line)}
+html[data-tema="escuro"] .sheet-x{background:rgba(29,22,48,.92);color:var(--ink)}
+html[data-tema="escuro"] .item-ph{background:#261d3d}
+html[data-tema="escuro"] .item-body textarea{background:#171027;color:var(--ink)}
+html[data-tema="escuro"] .item-body textarea:focus{background:var(--card)}
+html[data-tema="escuro"] .flow-f{box-shadow:0 -8px 24px -16px rgba(0,0,0,.7)}
+html[data-tema="escuro"] .field input,html[data-tema="escuro"] .field select,html[data-tema="escuro"] .field textarea{background-color:#171027;color:var(--ink)}
+
+html[data-tema="escuro"] .field input::placeholder,html[data-tema="escuro"] .field textarea::placeholder,
+html[data-tema="escuro"] .search input::placeholder,html[data-tema="escuro"] .item-body textarea::placeholder{color:#7d739a}
+html[data-tema="escuro"] .field select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6' fill='none' stroke='%23a59cc0' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E")}
+html[data-tema="escuro"] .field select option{background:#1d1630;color:var(--ink)}
+html[data-tema="escuro"] .field input:-webkit-autofill{-webkit-text-fill-color:var(--ink);box-shadow:0 0 0 40px #171027 inset}
+html[data-tema="escuro"] .pay label,html[data-tema="escuro"] .seg span{background:var(--card)}
+html[data-tema="escuro"] .pay label:has(input:checked),html[data-tema="escuro"] .seg input:checked+span{background:var(--p-soft);border-color:var(--p2)}
+html[data-tema="escuro"] .geo-ic,html[data-tema="escuro"] .geo-acts a,html[data-tema="escuro"] .geo-acts button{background:#2a2145}
+html[data-tema="escuro"] .geo-txt b{color:var(--ink)}
+html[data-tema="escuro"] .geo.ok .geo-txt b{color:var(--ok)}
+html[data-tema="escuro"] .geo.err .geo-txt b{color:var(--bad)}
+html[data-tema="escuro"] .pixbox img{background:#fff}
+html[data-tema="escuro"] .pixbox.paid{border-color:#1f7a55}
+html[data-tema="escuro"] .toast{background:#f2eefc;color:#1e1433}
+html[data-tema="escuro"] .inst-steps .ico{background:#2a2145;color:#4aa3ff}
+html[data-tema="escuro"] .inst-steps.ios li.on{background:#2a2145;box-shadow:0 0 0 2px var(--p2),var(--sh1)}
+html[data-tema="escuro"] .inst-head h2,html[data-tema="escuro"] .inst-steps li{color:var(--ink)}
+html[data-tema="escuro"] .inst-steps .n{color:#fff}
+html[data-tema="escuro"] .mg-phone{box-shadow:0 18px 40px -16px rgba(0,0,0,.8),inset 0 0 0 2px #3a3058}
+html[data-tema="escuro"] .store-logo{box-shadow:0 0 0 1px var(--line)}
+html[data-tema="escuro"] .store-mascot{filter:drop-shadow(0 8px 14px rgba(0,0,0,.5))}
+html[data-tema="escuro"] .bagbar{box-shadow:0 12px 28px -10px rgba(0,0,0,.7)}
+html[data-tema="escuro"] .ri-qty{box-shadow:0 0 0 3px var(--card)}
+html[data-tema="escuro"] .timeline li.now i{box-shadow:0 0 0 0 rgba(183,156,255,.5)}
+html[data-tema="escuro"] .spin{border-color:var(--p-line);border-top-color:var(--p-text)}
+html[data-tema="escuro"] .steps i.cur,html[data-tema="escuro"] .steps i.ok{background:var(--p2)}
+html[data-tema="escuro"] .addr-txt b,html[data-tema="escuro"] .totals .t{color:var(--ink)}
+html[data-tema="escuro"] .search input{color:var(--ink)}
