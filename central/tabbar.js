@@ -35,6 +35,7 @@ export function mountTabbar(host, { tabs, active }) {
   document.body.append(catcher, sheet);
 
   let open = null; // { key, btn, pinned }
+  const kb = { on: false, i: 0, clicks: 0, timer: 0, swallowUntil: 0 }; // modo teclado WASD
   let gesture = null;
   let ignoreClickUntil = 0;
   let openTimer = 0; let closeTimer = 0;
@@ -51,7 +52,7 @@ export function mountTabbar(host, { tabs, active }) {
   }
   function settle(instant) {
     if (gesture?.dragging) return;
-    const b = open?.btn || button(active());
+    const b = open?.btn || (kb.on ? items()[kb.i] : null) || button(active());
     if (!b) { lens.style.opacity = "0"; return; }
     const g = geo(b);
     if (instant || reduced()) lens.classList.add("ubt-sem-anim");
@@ -315,10 +316,84 @@ export function mountTabbar(host, { tabs, active }) {
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && open && !sheet.contains(e.target)) closeSheet(); });
 
+  // ---------- teclado WASD (sem nada selecionado na tela) ----------
+  // A/D andam com a lupa, W abre a subpasta e sobe nas opções, S desce/fecha.
+  // 2 cliques do mouse (ou Enter) escolhem; 1 clique só sai do modo e não clica em nada.
+  const hint = document.createElement("div");
+  hint.className = "ubt-hint"; hint.setAttribute("aria-hidden", "true");
+  hint.innerHTML = "<b>A</b><b>D</b> anda · <b>W</b> sobe · <b>S</b> desce · <b>2 cliques</b> escolhe · 1 clique sai";
+  document.body.append(hint);
+  const typing = (el) => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+  const blocked = () => !bar.isConnected || !bar.getClientRects().length || document.querySelector(".modal");
+  function kbShow() {
+    items().forEach((b, j) => b.classList.toggle("is-lensed", kb.on && j === kb.i));
+    bar.classList.toggle("ubt-kbd", kb.on);
+    hint.classList.toggle("on", kb.on);
+    if (kb.on) { const br = bar.getBoundingClientRect(); hint.style.left = `${br.left + br.width / 2}px`; hint.style.top = `${br.top - 12}px`; }
+    settle(false);
+  }
+  function kbStart() {
+    if (kb.on) return;
+    const list = items(); const cur = list.indexOf(open?.btn || button(active()));
+    kb.on = true; kb.i = cur >= 0 ? cur : 0;
+  }
+  function kbStop() {
+    if (!kb.on) return;
+    kb.on = false; clearTimeout(kb.timer); kb.clicks = 0;
+    closeSheet(true); catcher.dataset.pressed = ""; catcher.classList.remove("on");
+    kbShow();
+  }
+  function kbOpts() { return [...sheet.querySelectorAll(".ubt-opt")]; }
+  function kbPick() {
+    const o = open && sheet.querySelector(".ubt-opt.is-hot");
+    const b = items()[kb.i];
+    kb.on = false; clearTimeout(kb.timer); kb.clicks = 0;
+    if (o) choose(Number(o.dataset.i)); else if (b) go(b.dataset.k);
+    kbShow();
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || typing(document.activeElement) || blocked()) return;
+    const key = e.key.toLowerCase();
+    if (kb.on && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); kbPick(); return; }
+    if (kb.on && e.key === "Escape") { kbStop(); return; }
+    if (!["w", "a", "s", "d"].includes(key)) return;
+    e.preventDefault();
+    const fresh = !kb.on; kbStart();
+    const list = items(); const b = () => list[kb.i];
+    if (key === "a" || key === "d") {
+      if (!fresh) kb.i = (kb.i + (key === "d" ? 1 : -1) + list.length) % list.length;
+      if (open) closeSheet(true);
+      vibrate();
+    } else if (key === "w") {
+      const t = byKey[b().dataset.k];
+      if (t.items) {
+        if (open?.key !== t.key) { openSheet(t.key, b()); if (open) open.pinned = true; const ops = kbOpts(); hot(ops[ops.length - 1]); }
+        else { const ops = kbOpts(); const i = ops.findIndex((o) => o.classList.contains("is-hot")); hot(ops[Math.max(0, (i < 0 ? ops.length : i) - 1)]); }
+      }
+    } else if (key === "s") {
+      if (open) {
+        const ops = kbOpts(); const i = ops.findIndex((o) => o.classList.contains("is-hot"));
+        if (i < 0 || i >= ops.length - 1) closeSheet(true); else hot(ops[i + 1]);
+      }
+    }
+    kbShow();
+  });
+  // Cliques do mouse no modo teclado: 1 clique sai, 2 cliques seguidos escolhem. Nada embaixo é clicado.
+  const kbSwallow = (e) => { if (kb.on || performance.now() < kb.swallowUntil) { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation?.(); return true; } return false; };
+  document.addEventListener("pointerdown", (e) => {
+    if (!kb.on || e.button !== 0) return;
+    kbSwallow(e); kb.swallowUntil = performance.now() + 450;
+    kb.clicks += 1; clearTimeout(kb.timer);
+    if (kb.clicks >= 2) { kbPick(); return; }
+    kb.timer = setTimeout(() => { kb.clicks = 0; kbStop(); }, 320);
+  }, true);
+  ["pointerup", "mousedown", "mouseup", "click", "dblclick"].forEach((t) => document.addEventListener(t, kbSwallow, true));
+  window.addEventListener("blur", kbStop);
+
   let rz = 0;
   window.addEventListener("resize", () => {
     cancelAnimationFrame(rz);
-    rz = requestAnimationFrame(() => { if (open) place(open.btn); markActive(true); });
+    rz = requestAnimationFrame(() => { if (open) place(open.btn); markActive(true); if (kb.on) kbShow(); });
   }, { passive: true });
   document.fonts?.ready.then(() => markActive(true));
   markActive(true);

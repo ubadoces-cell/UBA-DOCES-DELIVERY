@@ -1,5 +1,5 @@
 import { DAY_NAMES, FEES_CITY, TIME_ZONE, bairroKey, brl, mapsUrl, normalizeSettings, paymentText, storeStatus } from "/shared/store.js?v=7";
-import { mountTabbar } from "/tabbar.js?v=1";
+import { mountTabbar } from "/tabbar.js?v=2";
 import { MAP_CENTER, googleMapsLink, initials, mapDrivers, mapOrders, sinceText } from "/map-utils.js?v=1";
 
 const $ = (id) => document.getElementById(id);
