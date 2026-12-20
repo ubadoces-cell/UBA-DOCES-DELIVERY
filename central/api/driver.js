@@ -7,6 +7,7 @@ import { publicRow, setStatus } from "../server/orders.js";
 import { attachPix, refreshPix } from "../server/pix.js";
 import { asaasEnabled } from "../server/asaas.js";
 import { loadSettings } from "../server/settings.js";
+import { clearDriverLocation, cleanDriverLocation, saveDriverLocation } from "../server/locations.js";
 
 const ACTIVE = ["confirmado", "preparando", "saiu"];
 const AVAILABLE = ["preparando", "saiu"];
@@ -69,6 +70,17 @@ async function list(req, res, sql) {
 async function act(req, res, sql) {
   const { driver } = await currentDriver(req, sql);
   const body = readBody(req);
+  // Localização ao vivo: o app manda a posição a cada ~20 s enquanto está aberto.
+  if (body.action === "local") {
+    const loc = cleanDriverLocation(body);
+    if (!loc) throw httpError(422, "Localização inválida.");
+    const at = await saveDriverLocation(sql, driver.id, loc);
+    return res.status(200).json({ ok: true, at });
+  }
+  if (body.action === "localDesligar") {
+    await clearDriverLocation(sql, driver.id);
+    return res.status(200).json({ ok: true });
+  }
   const id = Math.trunc(Number(body.id));
   if (!id) throw httpError(400, "Pedido inválido.");
   const found = await sql.query(`SELECT * FROM delivery_orders WHERE id=$1`, [id]);

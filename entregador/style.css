@@ -131,3 +131,20 @@ html{touch-action:manipulation;-webkit-text-size-adjust:100%}
 body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 img{-webkit-user-drag:none;-webkit-touch-callout:none;pointer-events:none}
 input,textarea,select,[contenteditable]{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+
+/* Localização ao vivo para a Central */
+.geo{display:flex;align-items:center;gap:10px;margin:12px 16px 0;padding:10px 12px;border-radius:14px;font-size:13.5px;font-weight:600;line-height:1.35;
+  background:var(--tint);border:1px solid var(--line2);color:var(--soft)}
+.geo i{width:10px;height:10px;border-radius:50%;flex:none;background:var(--muted)}
+.geo span{flex:1;min-width:0}
+.geo small{display:block;margin-top:4px;font-size:12.5px;font-weight:500;color:var(--soft)}
+.geo.on{background:rgba(123,224,168,.1);border-color:rgba(123,224,168,.38);color:var(--ok)}
+.geo.on i{background:var(--ok);box-shadow:0 0 10px var(--ok);animation:geoPulse 2s ease-in-out infinite}
+.geo.asking i{background:var(--accent);animation:geoPulse 1s ease-in-out infinite}
+.geo.denied,.geo.weak,.geo.unsupported{align-items:flex-start;background:rgba(255,207,112,.1);border-color:rgba(255,207,112,.4);color:#ffe2a6}
+.geo.denied i,.geo.weak i,.geo.unsupported i{background:var(--warn);margin-top:4px}
+.geo button{flex:none;align-self:center;padding:9px 12px;border:none;border-radius:10px;background:var(--warn);color:var(--on-warn);font-weight:800;font-size:13px}
+@keyframes geoPulse{50%{opacity:.35}}
+.geo.denied{flex-wrap:wrap}
+.geo.denied span{flex:1 1 calc(100% - 24px)}
+.geo.denied button{margin-left:20px}

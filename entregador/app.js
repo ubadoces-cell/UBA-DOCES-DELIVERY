@@ -74,6 +74,7 @@ async function login() {
 }
 
 function logout(msg) {
+  geoStop();
   localStorage.removeItem(KEY); auth = null; known = null;
   clearInterval(timer); clearInterval(pixTimer); closeSheet();
   ["home", "detail"].forEach((id) => $(id).classList.add("hidden"));
@@ -81,7 +82,12 @@ function logout(msg) {
   $("loginErr").textContent = msg || "";
   renderDots();
 }
-$("logout").addEventListener("click", () => { if (confirm("Sair do app?")) logout(); });
+$("logout").addEventListener("click", () => {
+  if (!confirm("Sair do app?")) return;
+  // Some do mapa da Central na hora.
+  api("PATCH", { action: "localDesligar" }).catch(() => {});
+  logout();
+});
 
 // ---------- som ----------
 function unlockAudio() {
@@ -110,6 +116,7 @@ async function start() {
   $("home").classList.remove("hidden");
   $("meName").textContent = auth.driver?.name || "Entregador";
   syncSound();
+  geoStart();
   await refresh();
   clearInterval(timer);
   timer = setInterval(refresh, 15000);
@@ -395,6 +402,79 @@ async function finish(o, collected) {
     toast(error.message, true); btn.disabled = false; btn.textContent = "Tentar de novo";
   }
 }
+
+// ---------- localização ao vivo (para o mapa da Central) ----------
+const GEO_EVERY = 20000;  // manda a cada ~20 s
+const GEO_MOVE_M = 60;    // ou antes, se andou bastante
+let geoWatch = null;
+let geoTimer = null;
+let geoLast = null;
+let geoSent = null;
+let geoSending = false;
+
+function distM(a, b) {
+  const R = 6371000; const rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad; const dLng = (b.lng - a.lng) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+function geoShow(state) {
+  const el = $("geoBar");
+  el.className = `geo ${state}`;
+  if (state === "on") el.innerHTML = `<i></i><span>Sua localização está ligada para a Central</span>`;
+  else if (state === "asking") el.innerHTML = `<i></i><span>Ligando a sua localização…</span>`;
+  else if (state === "weak") el.innerHTML = `<i></i><span>Procurando o sinal do GPS… Confira se a localização do celular está ligada.</span>`;
+  else if (state === "unsupported") el.innerHTML = `<i></i><span>Este celular não consegue mandar a localização pelo app.</span>`;
+  else if (state === "denied") {
+    el.innerHTML = `<i></i><span><b>Localização bloqueada:</b> a Central não vê onde você está.
+      <small>${IS_IOS
+        ? "No iPhone: Ajustes › Privacidade e Segurança › Serviços de Localização (ligado) › Safari ou UBA Entregador › “Durante o Uso” e “Localização Exata”."
+        : "No Android: toque no cadeado ao lado do endereço (ou segure o ícone do app › Informações) › Permissões › Localização › Permitir."}</small></span>
+      <button type="button" id="geoRetry">Tentar de novo</button>`;
+    $("geoRetry").onclick = () => { geoStop(); geoStart(); };
+  }
+}
+
+function geoStart() {
+  if (geoWatch !== null) return;
+  if (!("geolocation" in navigator)) { geoShow("unsupported"); return; }
+  geoShow("asking");
+  geoWatch = navigator.geolocation.watchPosition((p) => {
+    geoLast = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy };
+    geoSend(false);
+  }, (err) => {
+    if (err.code === 1) { geoStop(); geoShow("denied"); }
+    else if (!geoLast) geoShow("weak");
+  }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
+  clearInterval(geoTimer);
+  geoTimer = setInterval(() => geoSend(false), GEO_EVERY);
+}
+
+function geoStop() {
+  if (geoWatch !== null && "geolocation" in navigator) navigator.geolocation.clearWatch(geoWatch);
+  geoWatch = null; clearInterval(geoTimer); geoTimer = null;
+  geoLast = null; geoSent = null;
+}
+
+async function geoSend(force) {
+  if (!geoLast || !auth?.token || geoSending) return;
+  const now = Date.now();
+  if (!force && geoSent) {
+    const wait = now - geoSent.t;
+    const moved = distM(geoSent, geoLast) >= GEO_MOVE_M;
+    if (wait < GEO_EVERY - 2000 && !(moved && wait >= 5000)) return;
+  }
+  geoSending = true;
+  const pos = geoLast;
+  try {
+    await api("PATCH", { action: "local", lat: pos.lat, lng: pos.lng, acc: pos.acc });
+    geoSent = { ...pos, t: now };
+    geoShow("on");
+  } catch { /* tenta de novo no próximo */ } finally { geoSending = false; }
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && auth?.token) geoSend(true); });
 
 // ---------- início ----------
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});

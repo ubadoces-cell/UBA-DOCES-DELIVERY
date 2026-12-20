@@ -1,4 +1,6 @@
 import { DAY_NAMES, TIME_ZONE, brl, mapsUrl, normalizeSettings, paymentText, storeStatus } from "/shared/store.js?v=6";
+import { mountTabbar } from "/tabbar.js?v=1";
+import { MAP_CENTER, googleMapsLink, initials, mapDrivers, mapOrders, sinceText } from "/map-utils.js?v=1";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -27,6 +29,9 @@ let known = null;
 let soundOn = false;
 let audio = null;
 let timers = [];
+let view = "pedidos";
+let driverLocs = [];
+let tabbar = null;
 
 // ---------- utilidades ----------
 async function api(path, options = {}) {
@@ -83,12 +88,13 @@ $("loginForm").addEventListener("submit", async (e) => {
 
 async function start() {
   $("login").classList.add("hidden"); $("app").classList.remove("hidden");
+  setupTabbar();
   syncSoundBar();
   await Promise.all([loadOrders(), loadConfig()]);
   timers.forEach(clearInterval);
   timers = [
     setInterval(loadOrders, 10000),
-    setInterval(() => { renderOrders(); if (settings) renderStore(); }, 30000),
+    setInterval(() => { renderOrders(); if (settings) renderStore(); if (view === "mapa") renderMap(); }, 30000),
   ];
 }
 
@@ -149,7 +155,9 @@ async function loadOrders() {
     }
     known = ids;
     orders = data.orders;
+    driverLocs = data.drivers || [];
     renderOrders();
+    if (view === "mapa") renderMap();
   } catch (error) { console.warn(error); }
 }
 
@@ -162,8 +170,7 @@ function renderKpis() {
   $("kToday").textContent = todays.length;
   $("kMoney").textContent = brl(money);
   $("kAvg").textContent = brl(todays.length ? money / todays.length : 0);
-  $("navNew").textContent = waiting;
-  $("navNew").classList.toggle("hidden", !waiting);
+  tabbar?.badge("pedidos", waiting ? String(waiting) : "");
   $("clock").textContent = new Intl.DateTimeFormat("pt-BR", { timeZone: TIME_ZONE, weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }).format(new Date());
 }
 
@@ -317,10 +324,13 @@ async function setStatus(btn, id, status) {
 }
 
 document.addEventListener("click", async (e) => {
-  const nav = e.target.closest("[data-view]");
-  if (nav) { showView(nav.dataset.view); return; }
   const bm = e.target.closest("[data-board]");
   if (bm) { board = bm.dataset.board; renderOrders(); return; }
+  const mf = e.target.closest("[data-mapfilter]");
+  if (mf) { setMapFilter(mf.dataset.mapfilter); return; }
+  const fo = e.target.closest("[data-focus]");
+  if (fo) { focusOnMap(fo.dataset.focus); return; }
+  if (e.target.closest("#mapFit")) { fitMap(); return; }
   const col = e.target.closest("#colTabs [data-col]");
   if (col) { mobileCol = col.dataset.col; renderOrders(); return; }
   const mode = e.target.closest("[data-mode]");
@@ -363,11 +373,173 @@ document.addEventListener("change", async (e) => {
   } catch (error) { toast(error.message, true); renderOrders(); }
 });
 
-// ---------- telas ----------
-function showView(view) {
-  document.querySelectorAll(".nav [data-view]").forEach((b) => b.classList.toggle("on", b.dataset.view === view));
+// ---------- telas e barra de vidro ----------
+function showView(next) {
+  view = next;
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("hidden", v.id !== `view-${view}`));
+  document.body.dataset.view = view;
   window.scrollTo(0, 0);
+  tabbar?.refresh();
+  if (view === "mapa") openMap();
+}
+const showBoard = (b) => { board = b; showView("pedidos"); renderOrders(); };
+
+const TAB_OF_VIEW = { pedidos: "pedidos", mapa: "mapa", cardapio: "cardapio", loja: "loja", horarios: "loja", pix: "loja", entregadores: "entregadores" };
+function setupTabbar() {
+  if (tabbar) return;
+  tabbar = mountTabbar($("tabbarHost"), {
+    active: () => TAB_OF_VIEW[view],
+    tabs: [
+      { key: "pedidos", label: "Pedidos", items: [
+        { label: "Em andamento", run: () => showBoard("ativos"), current: () => view === "pedidos" && board === "ativos" },
+        { label: "Finalizados hoje", run: () => showBoard("finalizados"), current: () => view === "pedidos" && board === "finalizados" },
+      ] },
+      { key: "mapa", label: "Mapa", items: [
+        { label: "Entregadores e pedidos", run: () => { showView("mapa"); setMapFilter("tudo"); }, current: () => view === "mapa" && mapFilter === "tudo" },
+        { label: "Só entregadores", run: () => { showView("mapa"); setMapFilter("entregadores"); }, current: () => view === "mapa" && mapFilter === "entregadores" },
+        { label: "Só pedidos", run: () => { showView("mapa"); setMapFilter("pedidos"); }, current: () => view === "mapa" && mapFilter === "pedidos" },
+      ] },
+      { key: "cardapio", label: "Cardápio", run: () => showView("cardapio") },
+      { key: "loja", label: "Loja", items: [
+        { label: "Loja e entrega", run: () => showView("loja"), current: () => view === "loja" },
+        { label: "Horários", run: () => showView("horarios"), current: () => view === "horarios" },
+        { label: "Pix pelo site", run: () => showView("pix"), current: () => view === "pix", tag: () => (settings && !pixOnline ? "Desligado" : "") },
+      ] },
+      { key: "entregadores", label: "Entregadores", short: "Motoboys", run: () => showView("entregadores") },
+    ],
+  });
+}
+
+// ---------- mapa (Leaflet + OpenStreetMap, sem cadastro) ----------
+let map = null;
+let mapLayer = null;
+let mapFilter = "tudo";
+let mapFitted = false;
+let leafletLoading = null;
+const markers = new Map();
+
+function loadLeaflet() {
+  if (window.L) return Promise.resolve();
+  leafletLoading ||= new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "/vendor/leaflet/leaflet.js?v=1.9.4";
+    s.onload = resolve;
+    s.onerror = () => { leafletLoading = null; reject(new Error("Não deu para carregar o mapa. Confira a internet.")); };
+    document.head.append(s);
+  });
+  return leafletLoading;
+}
+
+async function openMap() {
+  try { await loadLeaflet(); } catch (error) { $("mapInfo").textContent = error.message; return; }
+  if (!map) {
+    const L = window.L;
+    map = L.map("map", { zoomControl: true, attributionControl: true }).setView(MAP_CENTER, 14);
+    map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
+    }).addTo(map);
+    mapLayer = L.layerGroup().addTo(map);
+  }
+  requestAnimationFrame(() => { map.invalidateSize(); renderMap(); });
+}
+
+function setMapFilter(f) {
+  mapFilter = f;
+  document.querySelectorAll("#mapSeg [data-mapfilter]").forEach((b) => b.classList.toggle("on", b.dataset.mapfilter === f));
+  mapFitted = false;
+  renderMap();
+}
+
+const STATUS_PIN = { novo: "Novo", confirmado: "Confirmado", preparando: "Separando", saiu: "Em rota" };
+
+function orderPopup(o) {
+  const c = o.customer; const l = c.location;
+  return `<div class="pop"><b>Pedido #${o.id}</b><span class="pop-st st-${o.status}">${STATUS_PIN[o.status]}</span>
+    <div>${esc(c.name)}</div>
+    <div class="pop-muted">Endereço escrito: ${esc(c.street)}, ${esc(c.number)} · ${esc(c.bairro)}</div>
+    <div class="pop-muted">Entregador: ${o.driverId ? esc(driverName(o.driverId) || "(removido)") : "nenhum ainda"}</div>
+    <a href="${googleMapsLink(l.lat, l.lng)}" target="_blank" rel="noopener">Abrir no Google Maps</a></div>`;
+}
+function driverPopup(d) {
+  const withHim = orders.filter((o) => o.driverId === d.id && STATUS_PIN[o.status]);
+  return `<div class="pop"><b>🏍️ ${esc(d.name)}</b><span class="pop-st ${d.freshness}">${d.freshness === "live" ? "Ao vivo" : "Sem sinal"}</span>
+    <div class="pop-muted">Atualizado ${sinceText(d.updatedAt)}${d.acc ? ` · precisão ~${Math.round(d.acc)} m` : ""}</div>
+    <div class="pop-muted">${withHim.length ? `Com ele: ${withHim.map((o) => `#${o.id}`).join(", ")}` : "Sem pedido agora"}</div>
+    <a href="${googleMapsLink(d.lat, d.lng)}" target="_blank" rel="noopener">Abrir no Google Maps</a></div>`;
+}
+
+function mapItems() {
+  const ds = mapFilter === "pedidos" ? [] : mapDrivers(driverLocs);
+  const os = mapFilter === "entregadores" ? [] : mapOrders(orders);
+  return { ds, os };
+}
+
+function renderMap() {
+  if (!map || !window.L) return;
+  const L = window.L;
+  const { ds, os } = mapItems();
+  const want = new Map();
+  for (const d of ds) {
+    want.set(`d:${d.id}`, {
+      at: [d.lat, d.lng], popup: driverPopup(d), z: 1000,
+      icon: L.divIcon({ className: "pin-wrap", iconSize: [44, 44], iconAnchor: [22, 22], popupAnchor: [0, -22],
+        html: `<div class="pin-drv ${d.freshness}"><span>${esc(initials(d.name))}</span><em>${esc(d.name.split(" ")[0])} · ${sinceText(d.updatedAt)}</em></div>` }),
+    });
+  }
+  for (const o of os) {
+    want.set(`o:${o.id}`, {
+      at: [o.customer.location.lat, o.customer.location.lng], popup: orderPopup(o), z: 0,
+      icon: L.divIcon({ className: "pin-wrap", iconSize: [46, 54], iconAnchor: [23, 52], popupAnchor: [0, -48],
+        html: `<div class="pin-ord st-${o.status}"><b>#${o.id}</b></div>` }),
+    });
+  }
+  for (const [k, m] of markers) if (!want.has(k)) { mapLayer.removeLayer(m); markers.delete(k); }
+  for (const [k, w] of want) {
+    let m = markers.get(k);
+    const iconHtml = w.icon.options.html;
+    if (!m) {
+      m = L.marker(w.at, { icon: w.icon, zIndexOffset: w.z, riseOnHover: true, keyboard: true }).bindPopup(w.popup, { maxWidth: 260 });
+      m._ubaHtml = iconHtml; m._ubaPop = w.popup;
+      mapLayer.addLayer(m); markers.set(k, m);
+    } else {
+      m.setLatLng(w.at);
+      if (m._ubaHtml !== iconHtml) { m.setIcon(w.icon); m._ubaHtml = iconHtml; }
+      if (m._ubaPop !== w.popup) { m.setPopupContent(w.popup); m._ubaPop = w.popup; }
+    }
+  }
+  renderMapSide(ds, os);
+  const live = ds.filter((d) => d.freshness === "live").length;
+  $("mapInfo").textContent = `${ds.length ? `${ds.length} entregador${ds.length === 1 ? "" : "es"} (${live} ao vivo)` : "Nenhum entregador com localização"} · ${os.length} pedido${os.length === 1 ? "" : "s"} em andamento no mapa`;
+  if (!mapFitted) { fitMap(); mapFitted = true; }
+}
+
+function renderMapSide(ds, os) {
+  const noLoc = orders.filter((o) => STATUS_PIN[o.status] && !o.customer?.location).length;
+  const drv = mapFilter === "pedidos" ? "" : `<h3>Entregadores</h3>${ds.length ? ds.map((d) => `<button class="mrow-btn" data-focus="d:${esc(d.id)}">
+      <i class="dot ${d.freshness}"></i><span><b>${esc(d.name)}</b><small>${d.freshness === "live" ? "Ao vivo" : "Sem sinal"} · ${sinceText(d.updatedAt)}</small></span></button>`).join("")
+    : `<p class="hint">Nenhum entregador com o app aberto agora.</p>`}`;
+  const ord = mapFilter === "entregadores" ? "" : `<h3>Pedidos</h3>${os.length ? os.map((o) => `<button class="mrow-btn" data-focus="o:${o.id}">
+      <i class="dot st-${o.status}"></i><span><b>#${o.id} · ${esc(o.customer.name)}</b><small>${STATUS_PIN[o.status]}${o.driverId ? ` · ${esc(driverName(o.driverId))}` : ""}</small></span></button>`).join("")
+    : `<p class="hint">Nenhum pedido em andamento.</p>`}${noLoc ? `<p class="hint">${noLoc} pedido${noLoc === 1 ? "" : "s"} sem localização fixa (não aparece${noLoc === 1 ? "" : "m"} no mapa).</p>` : ""}`;
+  $("mapSide").innerHTML = drv + ord;
+}
+
+function fitMap() {
+  if (!map) return;
+  const pts = [...markers.values()].map((m) => m.getLatLng());
+  if (!pts.length) map.setView(MAP_CENTER, 14);
+  else if (pts.length === 1) map.setView(pts[0], 16);
+  else map.fitBounds(window.L.latLngBounds(pts), { paddingTopLeft: [70, 80], paddingBottomRight: [60, 50], maxZoom: 16 });
+}
+
+function focusOnMap(key) {
+  const m = markers.get(key);
+  if (!m) return;
+  map.setView(m.getLatLng(), Math.max(map.getZoom(), 16));
+  m.openPopup();
+  if (window.matchMedia("(max-width:900px)").matches) $("map").scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
 // ---------- loja ----------
@@ -473,7 +645,7 @@ function renderSettings() {
   $("asaasState").innerHTML = pixOnline
     ? `<span class="big">✅</span><div><b>Asaas conectado</b><span>Pedidos com Pix pelo site geram QR Code e confirmam sozinhos.</span></div>`
     : `<span class="big">⏳</span><div><b>Asaas ainda não conectado</b><span>Enquanto isso, todos os pedidos são pagos na entrega. Os valores abaixo já ficam salvos.</span></div>`;
-  $("navPix").classList.toggle("hidden", pixOnline);
+
 }
 
 // Atualiza rótulos dos interruptores na hora
@@ -570,5 +742,6 @@ if (secret) start().catch(() => logout()); else $("login").classList.remove("hid
   document.addEventListener("copy", (e) => { if (!editable(e.target)) e.preventDefault(); });
   document.addEventListener("selectstart", (e) => { if (!editable(e.target)) e.preventDefault(); });
   ["gesturestart", "gesturechange"].forEach((ev) => document.addEventListener(ev, (e) => e.preventDefault(), { passive: false }));
-  document.addEventListener("touchmove", (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+  // No mapa a pinça é do mapa (ele mesmo segura o zoom da página).
+  document.addEventListener("touchmove", (e) => { if (e.touches.length > 1 && !e.target.closest?.(".leaflet-container")) e.preventDefault(); }, { passive: false });
 }

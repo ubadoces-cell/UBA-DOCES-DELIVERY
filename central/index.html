@@ -11,7 +11,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@1,600&family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css?v=7">
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css?v=1.9.4">
+  <link rel="stylesheet" href="/style.css?v=8">
 </head>
 <body>
   <!-- Entrar -->
@@ -31,34 +32,23 @@
 
   <!-- App -->
   <div class="shell hidden" id="app">
-    <aside class="side">
-      <div class="brand">
-        <img src="/assets/img/logo.png" alt="">
-        <div><b>UBA Delivery</b><span>Central</span></div>
-      </div>
-
-      <div class="store" id="storeBox">
-        <div class="store-state"><i></i><div><b id="storeState">…</b><span id="storeWhy">…</span></div></div>
-        <div class="store-mode" role="radiogroup" aria-label="Loja">
-          <button data-mode="auto" role="radio">Automático</button>
-          <button data-mode="aberto" role="radio">Aberta</button>
-          <button data-mode="fechado" role="radio">Fechada</button>
+    <header class="top">
+      <div class="top-in">
+        <div class="brand">
+          <img src="/assets/img/logo.png" alt="">
+          <div><b>UBA Delivery</b><span>Central</span></div>
         </div>
+        <div class="store" id="storeBox">
+          <div class="store-state"><i></i><div><b id="storeState">…</b><span id="storeWhy">…</span></div></div>
+          <div class="store-mode" role="radiogroup" aria-label="Loja">
+            <button data-mode="auto" role="radio">Automático</button>
+            <button data-mode="aberto" role="radio">Aberta</button>
+            <button data-mode="fechado" role="radio">Fechada</button>
+          </div>
+        </div>
+        <button class="ghost-sm top-out" id="logout">Sair</button>
       </div>
-
-      <nav class="nav">
-        <button data-view="pedidos" class="on"><span class="ic">🧾</span>Pedidos<em id="navNew" class="hidden">0</em></button>
-        <button data-view="cardapio"><span class="ic">🍫</span>Cardápio</button>
-        <button data-view="loja"><span class="ic">🛵</span>Loja e entrega</button>
-        <button data-view="horarios"><span class="ic">🕒</span>Horários</button>
-        <button data-view="entregadores"><span class="ic">🏍️</span>Entregadores</button>
-        <button data-view="pix"><span class="ic">💠</span>Pix pelo site<em id="navPix" class="dot hidden"></em></button>
-      </nav>
-
-      <div class="side-foot">
-        <button class="ghost-sm" id="logout">Sair</button>
-      </div>
-    </aside>
+    </header>
 
     <main class="main">
       <div class="soundbar" id="soundBar">
@@ -86,6 +76,26 @@
         </div>
         <div class="board" id="board"></div>
         <div class="finished hidden" id="finished"></div>
+      </section>
+
+      <!-- MAPA -->
+      <section class="view hidden" id="view-mapa">
+        <header class="head">
+          <div><h1>Mapa</h1><p class="muted" id="mapInfo">Entregadores e pedidos em andamento.</p></div>
+          <div class="seg" id="mapSeg">
+            <button data-mapfilter="tudo" class="on">Tudo</button>
+            <button data-mapfilter="entregadores">Entregadores</button>
+            <button data-mapfilter="pedidos">Pedidos</button>
+          </div>
+        </header>
+        <div class="map-wrap">
+          <div class="map-box">
+            <div id="map" aria-label="Mapa de Limoeiro do Norte"></div>
+            <button class="map-fit" id="mapFit" type="button">Ver todos</button>
+          </div>
+          <aside class="map-side panel" id="mapSide"></aside>
+        </div>
+        <p class="hint map-hint">O entregador aparece com o app UBA Entregador aberto e a localização ligada. Cinza = sem sinal há mais de 3 minutos.</p>
       </section>
 
       <!-- CARDÁPIO -->
@@ -157,9 +167,10 @@
         <div class="savebar"><span class="saved" id="ok-pix"></span><button class="btn" data-save="pix">Salvar Pix</button></div>
       </section>
     </main>
+    <div id="tabbarHost"></div>
   </div>
 
   <div id="printArea" class="print-only"></div>
-  <script type="module" src="/central.js?v=9"></script>
+  <script type="module" src="/central.js?v=10"></script>
 </body>
 </html>

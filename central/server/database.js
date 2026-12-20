@@ -45,6 +45,14 @@ export function ensureSchema(sql) {
       await sql.query(`ALTER TABLE delivery_orders ADD COLUMN IF NOT EXISTS collected JSONB`, []);
       await sql.query(`CREATE INDEX IF NOT EXISTS delivery_orders_pix_idx ON delivery_orders((pix->>'qrId'))`, []);
       await sql.query(`CREATE INDEX IF NOT EXISTS delivery_orders_created_idx ON delivery_orders(created_at DESC)`, []);
+      // Última posição de cada entregador (app aberto), para o mapa da Central.
+      await sql.query(`CREATE TABLE IF NOT EXISTS delivery_driver_locations (
+        driver_id TEXT PRIMARY KEY,
+        lat DOUBLE PRECISION NOT NULL,
+        lng DOUBLE PRECISION NOT NULL,
+        acc REAL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`, []);
     })().catch((error) => { schemaReady = null; throw error; });
   }
   return schemaReady;

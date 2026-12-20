@@ -10,6 +10,8 @@ O app do cliente é o repositório separado **uba-delivery-cliente**, que repass
   Um botão grande avança o pedido; atalhos para WhatsApp, Mapa, Mostrar QR / Verificar Pix, Imprimir comanda e Cancelar.
 - Indicadores do dia: esperando, pedidos, faturamento e ticket médio. Som + notificação de pedido novo e de Pix pago (botão "Ativar som e avisos").
 - **Loja aberta/fechada** sempre visível no menu (Automático pelos horários, Aberta ou Fechada na mão).
+- **Navegação em vidro líquido** (padrão UBA Controles): barra de abas flutuante embaixo; abas com opções (Pedidos, Mapa, Loja) abrem um painel de vidro com as subpastas.
+- **Mapa** (Leaflet + OpenStreetMap, grátis e sem cadastro, em `vendor/leaflet`): posição ao vivo de cada entregador (app aberto, enviada a cada ~20 s; cinza se sem sinal há mais de 3 min) e os pedidos em andamento no ponto fixo do cliente, com link para o Google Maps.
 - **Cardápio** (preço e interruptor Tem/Esgotado), **Loja e entrega** (WhatsApp, chave Pix, aviso, taxas por bairro), **Horários** e **Pix pelo site**, cada um com seu botão Salvar.
 
 ## Como funciona
@@ -26,7 +28,7 @@ DELIVERY_DATABASE_DATABASE_URL (criada pela integração Neon "uba-delivery-db";
 DELIVERY_ADMIN_SECRET                    senha do painel
 ```
 
-As tabelas (`delivery_settings`, `delivery_orders`) são criadas sozinhas no primeiro acesso.
+As tabelas (`delivery_settings`, `delivery_orders`, `delivery_driver_locations`) são criadas sozinhas no primeiro acesso.
 
 ## Pix com confirmação automática (Asaas) — opcional
 

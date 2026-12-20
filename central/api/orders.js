@@ -7,6 +7,7 @@ import { attachPix, refreshPix } from "../server/pix.js";
 import { asaasEnabled } from "../server/asaas.js";
 import { publicRow, setStatus } from "../server/orders.js";
 import { geoCheck } from "../server/geocheck.js";
+import { listDriverLocations } from "../server/locations.js";
 
 async function create(req, res, sql) {
   const { settings } = await loadSettings(sql);
@@ -38,7 +39,10 @@ async function list(req, res, sql) {
   const pending = rows.filter((r) => r.pix?.status === "pendente" && r.status !== "cancelado"
     && Date.now() - new Date(r.created_at).getTime() < 6 * 3600 * 1000).slice(0, 5);
   for (const r of pending) Object.assign(r, await refreshPix(sql, r, 20));
-  return res.status(200).json({ orders: rows.map(publicRow) });
+  // Onde está cada entregador (só o painel, com a senha, chega aqui).
+  const { settings } = await loadSettings(sql);
+  const drivers = await listDriverLocations(sql, settings).catch((error) => { console.error(error); return []; });
+  return res.status(200).json({ orders: rows.map(publicRow), drivers });
 }
 
 async function update(req, res, sql) {
