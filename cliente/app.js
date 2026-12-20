@@ -926,11 +926,21 @@ $("instGo").addEventListener("click", async () => {
 window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; if (!$("sheet-inst").hidden) openInstall(); });
 window.addEventListener("appinstalled", () => { closeInstall(); syncInstall(); });
 syncInstall();
-// Abre o convite sozinho pouco depois de abrir o site (só se nada mais estiver aberto).
-setTimeout(() => {
-  if (installed() || !$("flow").hidden || !$("itemSheet").hidden || !$("sheet-info").hidden) return;
+// Abre o convite sozinho. Android: logo ao abrir (é um toque só). iPhone: no máximo a cada 2 minutos,
+// porque lá é passo a passo e cansa (pedido do CHICABA); a faixa de cima fica balançando o tempo todo.
+const INST_KEY = "uba-delivery-convite", IOS_GAP = 2 * 60 * 1000;
+const busy = () => !$("flow").hidden || !$("itemSheet").hidden || !$("sheet-info").hidden || !$("sheet-inst").hidden;
+function autoInstall() {
+  if (installed() || busy()) return;
+  if (isIOS) {
+    const last = Number(localStorage.getItem(INST_KEY) || 0);
+    if (Date.now() - last < IOS_GAP) return;
+    localStorage.setItem(INST_KEY, String(Date.now()));
+  }
   openInstall();
-}, 2200);
+}
+setTimeout(autoInstall, 2200);
+if (isIOS) setInterval(autoInstall, 20 * 1000);
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
 }

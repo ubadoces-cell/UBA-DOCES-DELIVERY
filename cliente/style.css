@@ -549,3 +549,8 @@ html{touch-action:manipulation;-webkit-text-size-adjust:100%}
 body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 img{-webkit-user-drag:none;user-drag:none;-webkit-touch-callout:none;pointer-events:none}
 input,textarea,select,[contenteditable]{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+
+/* faixa "Baixe o app" balançando para chamar atenção */
+.inst-bar{animation:instIn .5s var(--spring) both,instShake 3.2s ease-in-out 1.2s infinite}
+@keyframes instShake{0%,72%,100%{transform:rotate(0) scale(1)}76%{transform:rotate(-2.2deg) scale(1.03)}80%{transform:rotate(2.2deg) scale(1.03)}84%{transform:rotate(-1.6deg) scale(1.02)}88%{transform:rotate(1.2deg)}92%{transform:rotate(-.6deg)}}
+@media (prefers-reduced-motion:reduce){.inst-bar{animation:none}}
