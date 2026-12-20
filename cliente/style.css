@@ -183,7 +183,7 @@ body.lock{overflow:hidden}
 .oc-acts button:active{transform:scale(.97);background:var(--p-soft)}
 .oc-acts .rep{background:var(--p-soft)}
 .empty{text-align:center;padding:40px 24px;color:var(--muted)}
-.empty img{margin:0 auto 6px;width:120px;height:auto}
+.empty img{margin:0 auto 6px;width:96px;height:auto}
 .empty h2,.empty h3{color:var(--ink);margin:6px 0 4px}
 .empty p{margin:0 0 16px}
 .empty.small{padding:24px}
@@ -363,7 +363,7 @@ body.lock{overflow:hidden}
 @keyframes fadeIn{from{opacity:0}to{opacity:1}}
 .done-h{position:relative;overflow:hidden;text-align:center;color:#fff;background:linear-gradient(160deg,var(--p2),var(--p) 55%,var(--p-deep));padding:calc(14px + env(safe-area-inset-top)) 18px 34px;border-radius:0 0 28px 28px}
 .done-h .icon-btn{position:absolute;left:14px;top:calc(12px + env(safe-area-inset-top));z-index:2}
-.done-mascot{width:132px;height:auto;margin:10px auto 0;animation:jump .9s var(--spring) both;filter:drop-shadow(0 12px 20px rgba(0,0,0,.25));position:relative;z-index:1}
+.done-mascot{width:108px;height:auto;margin:10px auto 0;animation:jump .9s var(--spring) both;filter:drop-shadow(0 12px 20px rgba(0,0,0,.25));position:relative;z-index:1}
 @keyframes jump{0%{transform:translateY(40px) scale(.6);opacity:0}60%{transform:translateY(-8px) scale(1.04);opacity:1}100%{transform:none}}
 .done-h h2{margin:10px 0 4px;font-size:25px;font-weight:900;position:relative;z-index:1}
 .done-h p{margin:0;opacity:.9;font-size:14px;position:relative;z-index:1}
