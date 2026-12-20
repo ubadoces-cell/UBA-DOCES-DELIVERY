@@ -5,6 +5,15 @@ export const TIME_ZONE = "America/Fortaleza";
 export const DAY_NAMES = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 export const STATUSES = ["novo", "confirmado", "preparando", "saiu", "entregue", "cancelado"];
 export const PAYMENTS = ["pix_online", "pix", "dinheiro", "cartao"];
+// Promoção "frete grátis no 1º pedido": o cliente aceita no app (promo = PROMO_FIRST) e o servidor confere.
+export const PROMO_FIRST = "primeiro-frete";
+export const PROMO_FIRST_LABEL = "1º pedido: frete grátis";
+// Chave para reconhecer o mesmo WhatsApp: DDD + últimos 8 dígitos (ignora o 55 e o 9 extra).
+export function phoneKey(value) {
+  let d = String(value || "").replace(/\D/g, "");
+  if (d.length >= 12 && d.startsWith("55")) d = d.slice(2);
+  return d.length >= 10 ? d.slice(0, 2) + d.slice(-8) : "";
+}
 
 // Bairros de Limoeiro do Norte - CE: [nome, pedido mínimo, taxa]. Todos começam ativos.
 export const FEES_CITY = "LIMOEIRO DO NORTE - CE";
@@ -47,6 +56,8 @@ export const DEFAULT_SETTINGS = {
   freeDelivery: false,
   // Desconto na taxa de entrega, em % (0 = sem desconto).
   feeDiscount: 0,
+  // Frete grátis no 1º pedido de cada cliente (o mesmo WhatsApp só ganha uma vez).
+  firstOrderFree: true,
   // Entregadores próprios: { id, name, pin }. O PIN nunca sai na configuração pública.
   drivers: [],
   // getDay(): 0 = domingo. [abre, fecha] em horas cheias; null = sem delivery.
@@ -157,6 +168,7 @@ export function normalizeSettings(raw) {
     fees,
     freeDelivery: s.freeDelivery === undefined ? d.freeDelivery : Boolean(s.freeDelivery),
     feeDiscount: percent(s.feeDiscount ?? d.feeDiscount),
+    firstOrderFree: s.firstOrderFree === undefined ? d.firstOrderFree : Boolean(s.firstOrderFree),
     drivers,
     hours,
     groups,
@@ -271,7 +283,8 @@ export function mapsUrl(c) {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${c.street}, ${c.number}, ${c.bairro}, Limoeiro do Norte - CE`)}`;
 }
 
-export function buildOrder(settings, input, { pixOnline = false } = {}) {
+// firstOrder: o chamador (servidor) já conferiu que esse WhatsApp ainda não fez nenhum pedido.
+export function buildOrder(settings, input, { pixOnline = false, firstOrder = false } = {}) {
   const errors = [];
   const body = input && typeof input === "object" ? input : {};
   const c = body.customer && typeof body.customer === "object" ? body.customer : {};
@@ -314,7 +327,10 @@ export function buildOrder(settings, input, { pixOnline = false } = {}) {
   if (settings.minOrder && subtotal < settings.minOrder) {
     errors.push(`O pedido mínimo é R$ ${settings.minOrder.toFixed(2).replace(".", ",")}.`);
   }
-  const fee = feeFor(settings, customer.bairro);
+  const baseFee = feeFor(settings, customer.bairro);
+  const promoWanted = String(body.promo || "") === PROMO_FIRST;
+  const promoApplies = settings.firstOrderFree && promoWanted && firstOrder && baseFee !== null && baseFee > 0;
+  const fee = promoApplies ? 0 : baseFee;
   const listed = findBairro(settings, customer.bairro);
   if (listed) customer.bairro = listed.bairro;
   if (fee === null) {
@@ -357,6 +373,7 @@ export function buildOrder(settings, input, { pixOnline = false } = {}) {
       total,
       payment: { method, changeFor, change: changeFor ? money(changeFor - total) : 0, changeVia: needsChange ? changeVia : null, changeKey },
       notes: text(body.notes, 300),
+      promo: promoApplies ? PROMO_FIRST_LABEL : "",
     },
   };
 }
@@ -379,7 +396,7 @@ export function whatsappText(order, number) {
     ...order.items.map((i) => `${i.qty}x ${i.name} — ${brl(i.total)}`),
     "",
     `Subtotal: ${brl(order.subtotal)}`,
-    `Entrega: ${brl(order.fee)}`,
+    `Entrega: ${order.promo ? "grátis (1º pedido)" : brl(order.fee)}`,
     `*Total: ${brl(order.total)}*`,
     `Pagamento: ${paymentText(order.payment)}`,
     "",

@@ -1,6 +1,6 @@
 import {
-  DAY_NAMES, DEFAULT_SETTINGS, bairroMin, brl, buildOrder, cleanLocation, feeFor, findBairro, mapsUrl, normalizeSettings, paymentOptions, paymentText, storeStatus, whatsappText,
-} from "/shared/store.js?v=9";
+  DAY_NAMES, DEFAULT_SETTINGS, bairroMin, brl, buildOrder, cleanLocation, feeFor, findBairro, mapsUrl, normalizeSettings, paymentOptions, paymentText, phoneKey, storeStatus, whatsappText, PROMO_FIRST,
+} from "/shared/store.js?v=10";
 
 // ---------- utilidades ----------
 const $ = (id) => document.getElementById(id);
@@ -13,6 +13,7 @@ const NOTES_KEY = "uba-delivery-notas";
 const ME_KEY = "uba-delivery-cliente";
 const LAST_KEY = "uba-delivery-ultimo";
 const HIST_KEY = "uba-delivery-historico";
+const PROMO_KEY = "uba-delivery-promo";
 const PLUS = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2v10M2 7h10" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
 const MINUS = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 7h10" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
 const STATUS_LABEL = { novo: "Pedido enviado", confirmado: "Confirmado", preparando: "Separando", saiu: "Saiu para entrega", entregue: "Entregue", cancelado: "Cancelado" };
@@ -47,6 +48,61 @@ let history = load(HIST_KEY, []);
   if (last?.id && !history.some((h) => h.id === last.id)) { history.unshift(last); save(HIST_KEY, history.slice(0, 20)); }
 }
 
+// ---------- promoção: frete grátis no 1º pedido ----------
+// { accepted, refusedAt, elig: { key, ok, at } } guardado neste aparelho. Quem decide de verdade é o servidor.
+let promo = load(PROMO_KEY, {});
+const savePromo = () => save(PROMO_KEY, promo);
+const promoAvailable = () => settings.firstOrderFree && online && history.length === 0;
+const formKey = () => phoneKey($("f-phone").value);
+// Este WhatsApp ainda pode usar? Enquanto não sabemos, vale que sim (o servidor confere no pedido).
+const eligOk = () => { const k = formKey(); return !(k && promo.elig && promo.elig.key === k && promo.elig.ok === false); };
+const promoActive = () => promoAvailable() && promo.accepted === true && eligOk();
+let eligTimer = null;
+async function checkEligibility(force = false) {
+  const digits = $("f-phone").value.replace(/\D/g, ""); const key = phoneKey(digits);
+  if (!key || !promoAvailable() || !promo.accepted) return null;
+  if (!force && promo.elig?.key === key && Date.now() - promo.elig.at < 5 * 60 * 1000) return promo.elig.ok;
+  try {
+    const r = await fetch(`/api/orders?primeiro=${digits}`, { cache: "no-store" });
+    if (!r.ok) return null;
+    const d = await r.json();
+    promo.elig = { key, ok: Boolean(d.eligible), at: Date.now() }; savePromo();
+    renderPromoChip(); if (!$("flow").hidden) renderFlow();
+    return promo.elig.ok;
+  } catch { return null; }
+}
+function renderPromoChip() { $("promoPill").hidden = !(promoAvailable() && eligOk()); }
+function openPromo() {
+  $("promo").hidden = false; document.body.classList.add("lock");
+  $("promoCard").focus({ preventScroll: true });
+}
+function closePromo() {
+  $("promo").hidden = true;
+  if ($("flow").hidden) document.body.classList.remove("lock");
+}
+function maybePromo() {
+  if (!promoAvailable() || promo.accepted) return;
+  if (promo.refusedAt && Date.now() - promo.refusedAt < 24 * 3600 * 1000) return;
+  openPromo();
+}
+$("promoYes").addEventListener("click", () => {
+  promo = { ...promo, accepted: true, at: Date.now() }; delete promo.refusedAt; savePromo();
+  closePromo(); renderPromoChip();
+  openFlow("profile");
+});
+const refusePromo = () => {
+  promo = { ...promo, refusedAt: Date.now() }; savePromo();
+  closePromo();
+  setTimeout(autoInstall, 600); // o convite para instalar vem depois da promoção
+};
+$("promoNo").addEventListener("click", refusePromo);
+// Regra do CHICABA: sem fechar com um clique fora; dois cliques rápidos fora contam como "Recusar".
+$("promo").addEventListener("dblclick", (e) => { if (e.target === $("promo")) refusePromo(); });
+$("f-phone").addEventListener("input", () => {
+  renderPromoChip(); if (!$("flow").hidden) renderFlow();
+  clearTimeout(eligTimer); eligTimer = setTimeout(() => checkEligibility(), 500);
+});
+
 // ---------- início ----------
 async function boot() {
   try {
@@ -61,6 +117,7 @@ async function boot() {
   save(CART_KEY, cart); save(NOTES_KEY, notes);
   renderStore(); renderCats(); renderFeat(); renderMenu(); fillBairros(); fillMe(); renderProfile(); renderBag(); renderOrders();
   observeGroups();
+  renderPromoChip(); checkEligibility(); maybePromo();
   refreshOrders();
   setInterval(refreshOrders, 30000);
 }
@@ -181,7 +238,15 @@ function minShort() {
   if (!min || currentFee() === null || subtotal() >= min) return null;
   return `No bairro ${findBairro(settings, b)?.bairro || b} o pedido mínimo é ${brl(min)}. Faltam ${brl(min - subtotal())}: que tal mais um alfajor?`;
 }
-function cartTotal() { return Math.round((subtotal() + (currentFee() || 0)) * 100) / 100; }
+// Taxa de verdade para o cliente: o frete grátis do 1º pedido zera a taxa do bairro.
+function feeNow() { const f = currentFee(); return f !== null && f > 0 && promoActive() ? 0 : f; }
+function cartTotal() { return Math.round((subtotal() + (feeNow() || 0)) * 100) / 100; }
+// Célula da taxa nos totais: taxa riscada + "Grátis (1º pedido)" quando a promoção vale.
+function feeCell(fee) {
+  if (fee === null) return "—";
+  if (fee > 0 && promoActive()) return `<s>${brl(fee)}</s><span class="free">Grátis (1º pedido)</span>`;
+  return fee ? brl(fee) : "grátis";
+}
 
 function setQty(id, qty) {
   const m = byId(id);
@@ -411,6 +476,7 @@ function goStep(s, backwards = false) {
 
 function renderFlow() {
   $("flowTitle").textContent = mode === "profile" ? "Meus dados" : TITLES[step];
+  $("promoLine").hidden = !promoActive();
   $("entregaLead").textContent = mode === "profile" ? "Fica salvo neste aparelho para os próximos pedidos." : "Só falta saber pra onde levar.";
   document.querySelectorAll("#steps i").forEach((d) => {
     const n = Number(d.dataset.s); d.classList.toggle("ok", n < step); d.classList.toggle("cur", n === step);
@@ -451,12 +517,12 @@ function renderTotals() {
     const known = bairroValue() && fee !== null;
     const min = known ? minFor() : 0;
     $("totals").innerHTML = `<div><span>Subtotal</span><span>${brl(subtotal())}</span></div>
-      ${count() ? `<div class="hint"><span>${known ? `Entrega para ${esc(bairroValue())}` : "Taxa de entrega"}</span><span>${known ? (fee ? brl(fee) : "grátis") : "no próximo passo"}</span></div>` : ""}
+      ${count() ? `<div class="hint"><span>${known ? `Entrega para ${esc(bairroValue())}` : "Taxa de entrega"}</span><span>${known ? feeCell(fee) : promoActive() ? '<span class="free">Grátis (1º pedido)</span>' : "no próximo passo"}</span></div>` : ""}
       ${count() && min ? `<div class="hint"><span>Pedido mínimo no bairro</span><span>${brl(min)}</span></div>` : ""}`;
     return;
   }
   $("totals").innerHTML = `<div><span>Subtotal</span><span>${brl(subtotal())}</span></div>
-    <div><span>Entrega</span><span>${fee === null ? "—" : fee ? brl(fee) : "grátis"}</span></div>
+    <div><span>Entrega</span><span>${feeCell(fee)}</span></div>
     <div class="t"><span>Total</span><span>${brl(cartTotal())}</span></div>`;
 }
 
@@ -487,7 +553,7 @@ function validatePagamento() {
   const method = document.querySelector('input[name="method"]:checked')?.value;
   if (!method) return ["Escolha como vai pagar."];
   if (method === "dinheiro" && !document.querySelector('input[name="needsChange"]:checked')) return ["Precisa de troco? Marque sim ou não."];
-  const { errors } = buildOrder(settings, readForm(), { pixOnline });
+  const { errors } = buildOrder(settings, readForm(), { pixOnline, firstOrder: promoActive() });
   if (errors.length) return [errors[0], /troco/i.test(errors[0]) && $("changeMore").hidden === false ? "f-change" : null];
   return null;
 }
@@ -497,6 +563,10 @@ $("next").addEventListener("click", () => {
     const bad = validateEntrega();
     if (bad) { showErr(bad[0], bad[1]); return; }
     saveMe(); renderProfile(); closeFlow(); toast("Dados salvos ✓");
+    if (promo.accepted) checkEligibility(true).then((ok) => {
+      if (ok === true) toast("Frete grátis guardado para o seu 1º pedido 🎁");
+      else if (ok === false) toast("Este WhatsApp já fez pedido: o frete grátis é só do 1º.");
+    });
     return;
   }
   if (step === 1) {
@@ -676,6 +746,7 @@ function readForm() {
       bairro: bairroValue(), complement: f.get("complement"), reference: "", location: myLoc,
     },
     items: Object.entries(cart).map(([id, qty]) => ({ id, qty })),
+    ...(promoActive() ? { promo: PROMO_FIRST } : {}),
     payment: {
       method: f.get("method"),
       needsChange: f.get("needsChange") === "sim" ? true : f.get("needsChange") === "nao" ? false : undefined,
@@ -695,8 +766,10 @@ $("noteToggle").addEventListener("click", () => { $("noteBox").hidden = false; $
 
 async function submit() {
   if (!myLoc) { skippedEntrega = false; goStep(2, true); showErr("Toque em Marcar minha localização. É com ela que o entregador chega até você.", "geoBox"); return; }
+  // Confere de novo com o servidor se este WhatsApp ainda tem o frete grátis, antes de mostrar o total final.
+  if (promo.accepted) { await checkEligibility(true); if (!$("flow").hidden) renderFlow(); }
   const input = readForm();
-  const check = buildOrder(settings, input, { pixOnline });
+  const check = buildOrder(settings, input, { pixOnline, firstOrder: promoActive() });
   if (check.errors.length) { showErr(check.errors[0]); return; }
   saveMe(true); renderProfile();
   const btn = $("next");
@@ -710,6 +783,8 @@ async function submit() {
     const entry = { id: data.id, token: data.token, order: data.order, at: data.createdAt, pix: data.pix, status: "novo" };
     history = [entry, ...history.filter((h) => h.id !== entry.id)].slice(0, 20);
     save(HIST_KEY, history); save(LAST_KEY, entry);
+    if (data.order?.promo) { promo.used = true; savePromo(); }
+    renderPromoChip();
     const bought = Object.keys(cart);
     cart = {}; notes = {}; save(CART_KEY, cart); save(NOTES_KEY, notes);
     $("f-notes").value = ""; $("noteBox").hidden = true; $("noteToggle").hidden = false;
@@ -763,7 +838,7 @@ function showDone(entry, fresh) {
   if (fresh) confetti(); else $("confetti").innerHTML = "";
   const o = entry.order;
   $("doneTotals").innerHTML = o.items.map((i) => `<div><span>${i.qty}× ${esc(i.name)}</span><span>${brl(i.total)}</span></div>`).join("")
-    + `<div><span>Entrega</span><span>${o.fee ? brl(o.fee) : "grátis"}</span></div>`
+    + `<div><span>Entrega</span><span>${o.promo ? '<span class="free">Grátis (1º pedido) 🎁</span>' : o.fee ? brl(o.fee) : "grátis"}</span></div>`
     + `<div class="t"><span>Total</span><span>${brl(o.total)}</span></div>`
     + `<div class="pm"><span>${esc(paymentText(o.payment))}</span></div>`;
   $("doneWa").hidden = !settings.whatsapp;
@@ -978,7 +1053,7 @@ syncInstall();
 // Abre o convite sozinho. Android: logo ao abrir (é um toque só). iPhone: no máximo a cada 2 minutos,
 // porque lá é passo a passo e cansa (pedido do CHICABA); a faixa de cima fica balançando o tempo todo.
 const INST_KEY = "uba-delivery-convite", IOS_GAP = 2 * 60 * 1000;
-const busy = () => !$("flow").hidden || !$("itemSheet").hidden || !$("sheet-info").hidden || !$("sheet-inst").hidden;
+const busy = () => !$("flow").hidden || !$("itemSheet").hidden || !$("sheet-info").hidden || !$("sheet-inst").hidden || !$("promo").hidden;
 function autoInstall() {
   if (installed() || busy()) return;
   if (isIOS) {
@@ -988,10 +1063,12 @@ function autoInstall() {
   }
   openInstall();
 }
-setTimeout(autoInstall, 2200);
+
 if (isIOS) setInterval(autoInstall, 20 * 1000);
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
 }
 
-boot();
+// O convite para instalar só vem depois da promoção (se ela aparecer, o boot() a abre antes).
+const booted = boot();
+setTimeout(() => booted.finally(autoInstall), 2200);

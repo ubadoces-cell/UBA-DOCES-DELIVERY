@@ -676,3 +676,34 @@ html[data-tema="escuro"] .spin{border-color:var(--p-line);border-top-color:var(-
 html[data-tema="escuro"] .steps i.cur,html[data-tema="escuro"] .steps i.ok{background:var(--p2)}
 html[data-tema="escuro"] .addr-txt b,html[data-tema="escuro"] .totals .t{color:var(--ink)}
 html[data-tema="escuro"] .search input{color:var(--ink)}
+
+/* ---------- promoção: frete grátis no 1º pedido (janela no meio da tela) ---------- */
+.promo{position:fixed;inset:0;z-index:80;display:grid;place-items:center;padding:20px;background:rgba(20,10,40,.55);animation:fadeIn .25s}
+.promo[hidden]{display:none}
+.promo-card{position:relative;width:min(100%,360px);padding:0 22px 22px;border-radius:28px;background:var(--card);color:var(--ink);text-align:center;box-shadow:0 30px 70px -20px rgba(20,10,40,.7);overflow:hidden;animation:promoIn .55s var(--spring) both}
+.promo-top{margin:0 -22px;padding:20px 22px 0;background:linear-gradient(160deg,var(--p2),var(--p) 55%,var(--p-deep));color:#fff;position:relative;min-height:150px;overflow:hidden}
+.promo-card:focus{outline:none}
+.promo-top::before,.promo-top::after{content:"";position:absolute;border-radius:50%;background:rgba(255,207,63,.22)}
+.promo-top::before{width:120px;height:120px;left:-40px;top:-50px}
+.promo-top::after{width:90px;height:90px;right:-24px;bottom:-30px}
+.promo-badge{display:inline-block;position:relative;z-index:1;padding:5px 12px;border-radius:999px;background:var(--y);color:var(--y-ink);font-size:12px;font-weight:900;letter-spacing:.6px;text-transform:uppercase;animation:promoWiggle 2.4s ease-in-out .8s infinite}
+.promo-mascot{position:relative;z-index:1;display:block;width:96px;height:auto;margin:6px auto -18px;transform:translateY(14px);filter:drop-shadow(0 10px 16px rgba(0,0,0,.3));animation:jump .9s var(--spring) .15s both}
+.promo-card h2{margin:30px 0 8px;font-size:23px;line-height:1.2;font-weight:900}
+.promo-card h2 em{font-style:normal;color:var(--p)}
+.promo-card p{margin:0 0 18px;font-size:14px;line-height:1.45;color:var(--muted)}
+.promo-acts{display:flex;flex-direction:column;gap:8px}
+.promo-acts .btn-y{width:100%;font-size:16px;padding:15px 20px;animation:promoPulse 2.2s ease-in-out 1.2s infinite}
+.promo-acts .btn-ghost{width:100%}
+@keyframes promoIn{from{transform:translateY(40px) scale(.82);opacity:0}to{transform:none;opacity:1}}
+@keyframes promoWiggle{0%,80%,100%{transform:rotate(0)}85%{transform:rotate(-4deg)}90%{transform:rotate(4deg)}95%{transform:rotate(-2deg)}}
+@keyframes promoPulse{0%,100%{box-shadow:0 8px 20px -10px rgba(180,120,0,.6)}50%{box-shadow:0 0 0 7px rgba(255,207,63,.28),0 8px 20px -10px rgba(180,120,0,.6)}}
+.promo-line{margin:0 0 14px;padding:10px 12px;border-radius:12px;background:var(--y);color:var(--y-ink);font-size:12.5px;font-weight:800;line-height:1.35}
+.promo-line[hidden]{display:none}
+.totals s{opacity:.55;margin-right:6px}
+.totals .free{color:var(--ok);font-weight:800}
+.store-facts li.promo-pill{background:var(--y);border-color:var(--y2);color:var(--y-ink);font-weight:800}
+.store-facts li.promo-pill[hidden]{display:none}
+@media (prefers-reduced-motion:reduce){.promo-card,.promo-mascot,.promo-badge,.promo-acts .btn-y{animation:none}}
+html[data-tema="escuro"] .promo{background:rgba(0,0,0,.7)}
+html[data-tema="escuro"] .promo-card{border:1px solid var(--line);box-shadow:0 30px 70px -20px rgba(0,0,0,.9)}
+html[data-tema="escuro"] .promo-card h2 em{color:var(--p-text)}

@@ -214,3 +214,46 @@ test("servidor: lista de bairros vazia no banco usa a lista padrão; o resto fic
   assert.equal(settings.fees.length, 57);
   assert.equal(settings.minOrder, 12);
 });
+
+// ---- frete grátis no 1º pedido ----
+const promoCustomer = { ...customer, bairro: "Centro" };
+const promoSettings = normalizeSettings({ ...DEFAULT_SETTINGS, fees: [{ bairro: "Centro", fee: 4, min: 0, active: true }, { bairro: "Longe", fee: 6, min: 30, active: true }] });
+const promoInput = (extra = {}, c = promoCustomer) => ({ customer: c, items: [{ id: "chocolate_doce", qty: 2 }], payment: { method: "pix" }, ...extra });
+
+test("frete grátis no 1º pedido: padrão ligado e zera a taxa só com aceite + elegível", async () => {
+  const { PROMO_FIRST, PROMO_FIRST_LABEL } = await import("../shared/store.js");
+  assert.equal(promoSettings.firstOrderFree, true);
+  const ok = buildOrder(promoSettings, promoInput({ promo: PROMO_FIRST }), { firstOrder: true });
+  assert.deepEqual(ok.errors, []);
+  assert.equal(ok.order.fee, 0); assert.equal(ok.order.total, 14); assert.equal(ok.order.promo, PROMO_FIRST_LABEL);
+  // sem aceite, ou já pediu antes, ou loja desligou: taxa normal e sem erro
+  for (const [input, opts, st] of [
+    [promoInput(), { firstOrder: true }, promoSettings],
+    [promoInput({ promo: PROMO_FIRST }), { firstOrder: false }, promoSettings],
+    [promoInput({ promo: PROMO_FIRST }), { firstOrder: true }, { ...promoSettings, firstOrderFree: false }],
+    [promoInput({ promo: "outra" }), { firstOrder: true }, promoSettings],
+  ]) {
+    const r = buildOrder(st, input, opts);
+    assert.deepEqual(r.errors, []); assert.equal(r.order.fee, 4); assert.equal(r.order.total, 18); assert.equal(r.order.promo, "");
+  }
+});
+
+test("frete grátis no 1º pedido não ignora mínimo do bairro nem bairro inativo", async () => {
+  const { PROMO_FIRST } = await import("../shared/store.js");
+  const longe = { ...promoCustomer, bairro: "Longe" };
+  assert.match(buildOrder(promoSettings, promoInput({ promo: PROMO_FIRST }, longe), { firstOrder: true }).errors[0], /mínimo/);
+  const off = normalizeSettings({ ...promoSettings, fees: [{ bairro: "Centro", fee: 4, active: false }] });
+  assert.match(buildOrder(off, promoInput({ promo: PROMO_FIRST }), { firstOrder: true }).errors[0], /não estamos entregando/);
+});
+
+test("normalizeSettings: firstOrderFree mescla com o padrão e respeita o desligado", () => {
+  assert.equal(normalizeSettings({}).firstOrderFree, true);
+  assert.equal(normalizeSettings({ firstOrderFree: false }).firstOrderFree, false);
+});
+
+test("phoneKey reconhece o mesmo WhatsApp com 55, máscara e 9 extra", async () => {
+  const { phoneKey } = await import("../shared/store.js");
+  assert.equal(phoneKey("(88) 9 9999-0000"), phoneKey("+55 88 99999-0000"));
+  assert.equal(phoneKey("88 9999-0000"), phoneKey("88999990000"));
+  assert.equal(phoneKey("123"), "");
+});

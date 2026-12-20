@@ -262,6 +262,7 @@ function renderDetail(o) {
         <p class="label">Levar</p>
         <ul class="items">${o.items.map((i) => `<li><b>${i.qty}x</b>${esc(i.name)}</li>`).join("")}</ul>
         ${o.notes ? `<div class="note">📝 ${esc(o.notes)}</div>` : ""}
+        ${o.promo ? `<div class="promo-tag">🎁 ${esc(o.promo)}</div>` : ""}
         <div class="sum"><span>Total do pedido</span><b>${brl(o.total)}</b></div>
       </div>
       ${!mine ? `<button class="btn" data-take="${o.id}">Pegar esta entrega</button>`

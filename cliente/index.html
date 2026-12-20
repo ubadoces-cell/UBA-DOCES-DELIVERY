@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@1,500;1,600&family=Montserrat:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css?v=16">
+  <link rel="stylesheet" href="/style.css?v=17">
 </head>
 <body>
   <div class="app" id="app">
@@ -66,6 +66,7 @@
           <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>30–45 min</span></li>
           <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="17" r="3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="17" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 17h4l3-6h4l1 6M13 11l-2-4H8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="factFee">Entrega …</span></li>
           <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 10h18" stroke="currentColor" stroke-width="2"/></svg><span id="factPay">Pague na entrega</span></li>
+          <li class="promo-pill" id="promoPill" hidden><span>🎁 1º pedido com frete grátis</span></li>
         </ul>
         <p class="notice" id="notice" role="status" hidden></p>
         <button class="track-last" id="trackLast" type="button" hidden>
@@ -310,6 +311,7 @@
 
       <!-- 2. Entrega -->
       <div class="step" data-step="2" hidden>
+        <p class="promo-line" id="promoLine" hidden>Seu frete grátis fica guardado para o 1º pedido 🎁</p>
         <p class="step-lead" id="entregaLead">Só falta saber pra onde levar.</p>
         <div class="geo" id="geoBox">
           <button type="button" class="geo-btn" id="geoBtn">
@@ -421,7 +423,23 @@
     </div>
   </section>
 
+  <!-- ============ PROMOÇÃO: FRETE GRÁTIS NO 1º PEDIDO ============ -->
+  <div class="promo" id="promo" role="dialog" aria-modal="true" aria-labelledby="promoTitle" hidden>
+    <div class="promo-card" id="promoCard" tabindex="-1">
+      <div class="promo-top">
+        <span class="promo-badge">Presente da UBA</span>
+        <img class="promo-mascot" src="/assets/img/mascote-curujuba.png" alt="" width="96" height="132">
+      </div>
+      <h2 id="promoTitle">Frete grátis no seu <em>primeiro pedido!</em></h2>
+      <p>Aceite, preencha seus dados uma vez e a gente guarda a entrega grátis para o seu primeiro pedido.</p>
+      <div class="promo-acts">
+        <button type="button" class="btn-y" id="promoYes">Aceitar</button>
+        <button type="button" class="btn-ghost" id="promoNo">Recusar</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast-wrap" id="toasts" aria-live="polite"></div>
-  <script type="module" src="/app.js?v=16"></script>
+  <script type="module" src="/app.js?v=17"></script>
 </body>
 </html>

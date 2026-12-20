@@ -251,6 +251,7 @@ function card(o) {
     ${o.notes ? `<div class="note">📝 ${esc(o.notes)}</div>` : ""}
     <div class="money-line"><b>${brl(o.total)}</b>${pixTag(o)}</div>
     <div class="pay">${esc(paymentText(o.payment))}${o.fee ? ` · entrega ${brl(o.fee)}` : ""}</div>
+    ${o.promo ? `<div><span class="tag ok promo-tag">🎁 ${esc(o.promo)}</span></div>` : ""}
     ${driverSelect(o)}
     ${NEXT[o.status] ? `<button class="btn go" data-set="${NEXT[o.status]}" data-id="${o.id}">${NEXT_LABEL[o.status]}</button>` : ""}
     <div class="mini">
@@ -307,7 +308,7 @@ function printOrder(o) {
     <div class="big">${esc(c.name)}</div><div>${esc(c.phone)}</div>
     <div>${esc(c.street)}, ${esc(c.number)}${c.complement ? ` (${esc(c.complement)})` : ""}</div><div><b>${esc(c.bairro)}</b></div>${c.reference ? `<div>Ref.: ${esc(c.reference)}</div>` : ""}${c.location ? `<div>Localização: ${c.location.lat}, ${c.location.lng}</div>` : ""}<hr>
     ${o.items.map((i) => `<div class="r"><span>${i.qty}x ${esc(i.name)}</span><span>${brl(i.total)}</span></div>`).join("")}<hr>
-    <div class="r"><span>Entrega</span><span>${brl(o.fee)}</span></div><div class="r big"><span>Total</span><span>${brl(o.total)}</span></div>
+    <div class="r"><span>Entrega</span><span>${o.promo ? "grátis (1º pedido)" : brl(o.fee)}</span></div><div class="r big"><span>Total</span><span>${brl(o.total)}</span></div>
     <div>${esc(paymentText(o.payment))}${o.pix?.status === "pago" ? " · PAGO" : ""}</div>${o.notes ? `<hr><div>Obs.: ${esc(o.notes)}</div>` : ""}`;
   window.print();
 }
@@ -592,6 +593,7 @@ function renderTaxas() {
   feeDraft = sortFees(settings.fees.map((f) => ({ ...f })));
   $("txCity").textContent = FEES_CITY;
   $("txFree").checked = settings.freeDelivery;
+  $("txFirst").checked = settings.firstOrderFree;
   $("txDiscOn").checked = settings.feeDiscount > 0;
   $("txDisc").value = settings.feeDiscount > 0 ? String(settings.feeDiscount).replace(".", ",") : "";
   $("c-min").value = settings.minOrder ? num(settings.minOrder) : "";
@@ -677,7 +679,7 @@ $("view-taxas").addEventListener("input", (e) => {
 $("view-taxas").addEventListener("change", (e) => {
   if (e.target.dataset.txk) { e.target.value = num(parseNum(e.target.value)); return; }
   if (e.target.id === "txDiscOn") { syncTaxOpts(); if (e.target.checked && !$("txDisc").value) $("txDisc").focus(); }
-  if (["txFree", "txDiscOn", "c-other"].includes(e.target.id)) feesChanged();
+  if (["txFree", "txFirst", "txDiscOn", "c-other"].includes(e.target.id)) feesChanged();
 });
 $("txAdd").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -797,7 +799,7 @@ function sectionBody(section) {
     if (discOn && !(feeDiscount > 0 && feeDiscount <= 100)) throw new Error("Desconto na taxa: digite uma porcentagem de 1 a 100.");
     return {
       fees: feeDraft.map(({ bairro, fee, min, active }) => ({ bairro, fee, min, active })),
-      freeDelivery: $("txFree").checked, feeDiscount,
+      freeDelivery: $("txFree").checked, firstOrderFree: $("txFirst").checked, feeDiscount,
       minOrder: parseNum($("c-min").value), defaultFee: parseNum($("c-fee").value), allowOtherBairro: $("c-other").checked,
     };
   }
