@@ -10,7 +10,7 @@ export function database() {
   if (override) return override;
   const url = String(process.env.DELIVERY_DATABASE_URL || process.env.DATABASE_URL || "").trim();
   if (!url) {
-    throw Object.assign(new Error("Banco do UBA Delivery não configurado."), { statusCode: 503 });
+    throw Object.assign(new Error("O sistema ainda está sendo ligado. Tente de novo daqui a pouco."), { statusCode: 503 });
   }
   return neon(url);
 }
