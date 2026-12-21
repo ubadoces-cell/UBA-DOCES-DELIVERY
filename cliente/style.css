@@ -379,16 +379,33 @@ body.lock{overflow:hidden}
 .btn-wa:active{transform:scale(.98)}
 .btn-wa svg{width:20px;height:20px}
 
-.timeline{list-style:none;margin:0 0 14px;padding:16px;background:var(--card);border-radius:18px;box-shadow:var(--sh1)}
-.timeline li{display:flex;align-items:center;gap:12px;padding:8px 0;color:var(--muted);font-weight:700;font-size:14.5px;position:relative}
-.timeline li i{width:18px;height:18px;border-radius:50%;border:2.5px solid var(--line);background:var(--card);flex:none;position:relative;z-index:1;transition:all .4s}
-.timeline li:not(:last-child)::before{content:"";position:absolute;left:8px;top:26px;width:2.5px;height:calc(100% - 18px);background:var(--line)}
+.timeline{--tl:var(--p);list-style:none;margin:0 0 14px;padding:16px;background:var(--card);border-radius:18px;box-shadow:var(--sh1)}
+.timeline li{display:flex;align-items:center;gap:12px;padding:8px 0;color:var(--muted);font-weight:700;font-size:14.5px;position:relative;transition:color .4s}
+.timeline li i{width:18px;height:18px;border-radius:50%;border:2.5px solid var(--line);background:var(--card);flex:none;position:relative;z-index:1;transition:background .45s,border-color .45s,transform .45s var(--spring)}
+/* linha entre os passos: trilho + preenchimento que desce quando o passo conclui */
+.timeline li:not(:last-child)::before{content:"";position:absolute;left:8px;top:26px;width:2.5px;height:calc(100% - 18px);border-radius:2px;background:linear-gradient(var(--tl),var(--tl)) top/100% 0 no-repeat,var(--line);transition:background-size .7s var(--ease)}
+.timeline li.ok:not(:last-child)::before{background-size:100% 100%}
 .timeline li.on{color:var(--ink)}
-.timeline li.on i{background:var(--p);border-color:var(--p)}
-.timeline li.on:not(:last-child)::before{background:var(--p)}
-.timeline li.now{color:var(--p)}
-.timeline li.now i{box-shadow:0 0 0 0 rgba(90,43,196,.5);animation:pingp 1.8s infinite}
+.timeline li.on i{background:var(--tl);border-color:var(--tl)}
+.timeline li.now{color:var(--tl)}
+.timeline li.now i{transform:scale(1.12);box-shadow:0 0 0 0 rgba(90,43,196,.5);animation:pingp 1.8s infinite}
+/* anel de ondulação no passo atual */
+.timeline li.now i::before{content:"";position:absolute;inset:-3px;border-radius:50%;border:2px solid var(--tl);opacity:0;animation:tlRing 2.2s ease-out .5s infinite}
+/* check que aparece nos passos concluídos */
+.timeline li.ok i::after{content:"";position:absolute;left:4.5px;top:1px;width:4px;height:8px;border:solid #fff;border-width:0 2.5px 2.5px 0;transform:rotate(45deg);animation:tlCheck .5s var(--spring) both;animation-delay:calc(var(--i,0)*.08s)}
+/* trecho que anda: luz indo e voltando na linha entre o passo atual e o próximo */
+.timeline li.now:not(:last-child)::after{content:"";position:absolute;left:6.5px;top:26px;width:6.5px;height:calc(100% - 18px);border-radius:4px;background:linear-gradient(180deg,transparent,var(--tl) 45%,var(--tl) 55%,transparent) 0 0/100% 38% no-repeat;filter:drop-shadow(0 0 5px var(--tl));animation:tlTravel 1.7s ease-in-out infinite alternate;pointer-events:none}
+.timeline li.now:not(:last-child)::before{background-size:100% 0}
+.tl-t{min-width:0}
+.tl-dots{flex:none;display:inline-flex;gap:3px;margin-left:-4px;align-items:center}
+.tl-dots b{width:5px;height:5px;border-radius:50%;background:currentColor;animation:tlDot 1.2s ease-in-out infinite}
+.tl-dots b:nth-child(2){animation-delay:.18s}.tl-dots b:nth-child(3){animation-delay:.36s}
 @keyframes pingp{0%{box-shadow:0 0 0 0 rgba(90,43,196,.45)}70%{box-shadow:0 0 0 10px rgba(90,43,196,0)}100%{box-shadow:0 0 0 0 rgba(90,43,196,0)}}
+@keyframes tlRing{0%{transform:scale(1);opacity:.7}100%{transform:scale(2.6);opacity:0}}
+@keyframes tlCheck{0%{transform:rotate(45deg) scale(0);opacity:0}100%{transform:rotate(45deg) scale(1);opacity:1}}
+@keyframes tlTravel{from{background-position:0 0}to{background-position:0 100%}}
+@keyframes tlDot{0%,60%,100%{transform:translateY(0);opacity:.35}30%{transform:translateY(-4px);opacity:1}}
+@media (prefers-reduced-motion:reduce){.timeline li.now:not(:last-child)::after{animation:none;background-position:0 50%}.timeline li.now i,.timeline li.now i::before,.tl-dots b,.timeline li.ok i::after{animation:none}.timeline li.now i::before{opacity:0}.timeline li:not(:last-child)::before{transition:none}}
 
 .pixbox{background:var(--card);border-radius:20px;box-shadow:var(--sh2);padding:18px;text-align:center;margin-bottom:14px;border:2px solid var(--p-line);transition:border-color .4s,background .4s}
 .pixbox h3{margin:0 0 4px;font-size:19px;font-weight:900}
@@ -620,7 +637,8 @@ html[data-tema="escuro"] .seg input:checked+span,
 html[data-tema="escuro"] .pi,
 html[data-tema="escuro"] .geo-txt b,
 html[data-tema="escuro"] .geo-acts a,html[data-tema="escuro"] .geo-acts button,
-html[data-tema="escuro"] .timeline li.now{color:var(--p-text)}
+html[data-tema="escuro"] .timeline{--tl:var(--p-text)}
+html[data-tema="escuro"] .timeline li.ok i::after{border-color:#1a0f3a}
 html[data-tema="escuro"] .geo-acts #geoDel{color:var(--muted)}
 html[data-tema="escuro"] .geo.ok .geo-txt b{color:var(--ok)}
 html[data-tema="escuro"] .geo.err .geo-txt b{color:var(--bad)}
@@ -758,10 +776,49 @@ body.lock-arrive{overflow:hidden}
 .ah-copy{margin-top:2px}
 .arrive-wait{display:flex;align-items:center;justify-content:center;gap:8px;margin:4px 0 0;font-weight:800;font-size:14px;color:var(--p)}
 .arrive-card .btn-y{width:100%;font-size:18px;padding:16px 20px}
-.arrive-pill{position:fixed;z-index:85;bottom:calc(92px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);max-width:calc(100% - 24px);padding:12px 18px;border-radius:999px;background:var(--y);color:var(--y-ink);font-size:14px;box-shadow:0 12px 30px -8px rgba(0,0,0,.45);animation:promoPulse 2.2s ease-in-out infinite;white-space:nowrap}
+/* pílula "entregador chegou": logo acima do dock (sacola + abas), chamando atenção */
+.arrive-pill{position:fixed;z-index:85;bottom:calc(var(--dock-h,64px) + 12px);left:calc(var(--side) + min(100%,var(--col))/2);translate:-50% 0;width:fit-content;max-width:calc(min(100%,var(--col)) - 24px);display:flex;align-items:center;gap:10px;padding:9px 16px 9px 12px;border-radius:999px;background:var(--y);color:var(--y-ink);box-shadow:0 12px 30px -8px rgba(0,0,0,.45);animation:apGlow 1.3s ease-in-out infinite,apShake 6s ease-in-out infinite;white-space:nowrap;border:2px solid rgba(255,255,255,.55)}
 .arrive-pill[hidden]{display:none}
+.ap-moto{font-size:26px;line-height:1;display:inline-block;animation:apHop 1s ease-in-out infinite;transform-origin:50% 100%}
+.ap-txt{display:grid;text-align:left;line-height:1.15}
+.ap-txt b{font-size:14.5px;font-weight:900}
+.ap-txt small{font-size:12px;font-weight:700;opacity:.8}
+.ap-clock{width:24px;height:24px;flex:none}
+.ap-hand{transform-origin:12px 12px;animation:apTick 3s steps(12) infinite}
+body:has(.flow.show) .arrive-pill,body:has(.sheet.show) .arrive-pill,body:has(#done:not([hidden])) .arrive-pill,body:has(.arrive:not([hidden])) .arrive-pill{display:none}
+body:has(.arrive-pill:not([hidden])) .app{padding-bottom:calc(var(--dock-h,84px) + 78px)}
+@keyframes apGlow{0%,100%{box-shadow:0 0 0 0 rgba(255,207,63,.75),0 12px 30px -8px rgba(0,0,0,.45);filter:brightness(1)}50%{box-shadow:0 0 0 12px rgba(255,207,63,0),0 0 26px 4px rgba(255,207,63,.65),0 12px 30px -8px rgba(0,0,0,.45);filter:brightness(1.12)}}
+@keyframes apShake{0%,82%,100%{transform:none}84%{transform:translateX(-5px) rotate(-1.5deg)}87%{transform:translateX(5px) rotate(1.5deg)}90%{transform:translateX(-4px) rotate(-1deg)}93%{transform:translateX(3px)}96%{transform:none}}
+@keyframes apHop{0%,100%{transform:translateY(0) rotate(-4deg)}30%{transform:translateY(-8px) rotate(3deg)}55%{transform:translateY(0) rotate(-2deg) scaleY(.92)}}
+@keyframes apTick{to{transform:rotate(360deg)}}
+/* bloco de pagamento dentro da tela do pedido */
+.done.paying .done-h{padding-bottom:16px}
+.done.paying .done-mascot,.done.paying .confetti{display:none}
+.done.paying .done-h h2{font-size:19px;margin:6px 0 2px}
+.done.paying .done-h p{font-size:12.5px}
+.paynow{position:relative;overflow:hidden;margin:0 0 16px;padding:18px 16px 16px;border-radius:24px;background:var(--card);text-align:center;border:2px solid var(--y);box-shadow:0 0 0 0 rgba(255,207,63,.6),var(--sh1);animation:apGlow 1.8s ease-in-out infinite}
+.paynow[hidden]{display:none}
+.paynow h2{margin:10px 0 6px;font-size:26px;line-height:1.15;font-weight:900;animation:payBlink 1.8s ease-in-out infinite}
+.pn-road{position:relative;height:56px;overflow:hidden;border-bottom:3px dashed var(--p-line)}
+.pn-bike{position:absolute;bottom:2px;left:0;font-size:46px;line-height:1;animation:pnRide 3.4s ease-in-out infinite alternate}
+.pn-bike::after{content:"";position:absolute;left:8px;right:8px;bottom:-2px;height:4px;border-radius:50%;background:rgba(0,0,0,.18);z-index:-1}
+.paynow .arrive-amount b{font-size:42px}
+.paynow .btn-y{width:100%;font-size:18px;padding:16px 20px}
+.done.paying .done-body>.timeline,.done.paying .done-body>.totals,.done.paying .done-body>.btn-ghost{zoom:.9}
+.done.paying .done-body>.timeline{opacity:.92;padding:10px 14px}
+.done.paying .done-body>.timeline li{font-size:13px;padding:5px 0}
+.done.paying .done-body>.timeline li:not(:last-child)::before{top:20px;height:calc(100% - 12px)}
+.done.paying .done-body>.timeline li.now:not(:last-child)::after{top:20px;height:calc(100% - 12px)}
+.done.paying .done-body>.totals{font-size:13px}
+@keyframes payBlink{0%,100%{opacity:1}50%{opacity:.78}}
+@keyframes pnRide{0%{left:0;transform:translateY(0)}20%{transform:translateY(-6px)}40%{transform:translateY(0)}60%{transform:translateY(-6px)}80%{transform:translateY(0)}100%{left:calc(100% - 52px);transform:translateY(-3px)}}
 .ostat.arrived{background:var(--y);color:var(--y-ink)}
-.timeline li.arrived.now{color:var(--p);font-weight:800}
-@media (prefers-reduced-motion:reduce){.arrive-bike,.arrive-pill{animation:none}}
+.timeline li.arrived.now{color:var(--tl);font-weight:800}
+@media (prefers-reduced-motion:reduce){.arrive-bike,.arrive-pill,.ap-moto,.ap-hand,.paynow,.paynow h2,.pn-bike{animation:none}}
 html[data-tema="escuro"] .arrive-amount b,html[data-tema="escuro"] .arrive-wait{color:var(--p-text)}
 html[data-tema="escuro"] .arrive-card{box-shadow:0 0 0 1px rgba(255,255,255,.08),0 30px 70px -20px rgba(0,0,0,.8)}
+
+html[data-tema="escuro"] .paynow{box-shadow:0 0 0 1px rgba(255,255,255,.08)}
+html[data-tema="escuro"] .paynow .arrive-amount b{color:var(--p-text)}
+html[data-tema="escuro"] .paynow .btn-ghost{color:var(--p-text)}
+.done.paying .done-h p{margin-top:8px;padding:0 6px}

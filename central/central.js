@@ -283,6 +283,10 @@ function stageBlock(o) {
   return `<div><span class="tag ${stageClass[o.payStage]} stage-chip">${PAY_STAGE_TEXT[o.payStage]}</span></div>`;
 }
 
+// Entregador aceitou o pedido no app (entrega atual dele).
+const acceptedTag = (o) => o.acceptedAt && o.driverId && o.status !== "entregue" && o.status !== "cancelado"
+  ? `<div><span class="tag ok" title="Aceito às ${hhmm(o.acceptedAt)}">🟢 Entregador a caminho · aceito às ${hhmm(o.acceptedAt)}</span></div>` : "";
+
 function card(o) {
   const c = o.customer;
   const late = o.status === "novo" && minutesSince(o.createdAt) >= LATE_MIN;
@@ -299,6 +303,7 @@ function card(o) {
     ${o.promo ? `<div><span class="tag ok promo-tag">🎁 ${esc(o.promo)}</span></div>` : ""}
     ${creditTags(o)}
     ${stageBlock(o)}
+    ${acceptedTag(o)}
     ${driverSelect(o)}${changeSelect(o)}
     ${needsPayStep(o) && o.payStage !== "nao_pagou" ? `<button class="btn go" data-pay="${o.id}">💸 Confirmar pagamento</button>` : NEXT[o.status] && !(o.payStage === "nao_pagou") ? `<button class="btn go" data-set="${NEXT[o.status]}" data-id="${o.id}">${NEXT_LABEL[o.status]}</button>` : ""}
     <div class="mini">

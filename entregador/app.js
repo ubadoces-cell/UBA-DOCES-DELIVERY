@@ -6,7 +6,7 @@ const brl = (n) => `R$ ${Number(n || 0).toFixed(2).replace(".", ",")}`;
 const KEY = "uba-entregador";
 const SOUND_KEY = "uba-entregador-som";
 const GEO_KEY = "uba-entregador-local";
-const APP_VERSION = "v12";
+const APP_VERSION = "v13";
 const CREDIT_MAX = 50; // troco máximo que pode virar crédito
 const STAGE = { aguardando: "⏳ Aguardando pagamento do cliente", cliente_pagou: "✅ Cliente diz que pagou", nao_pagou: "⚠️ Cliente não pagou · voltando" };
 const STATUS = { confirmado: "Confirmado", preparando: "Separando", saiu: "Em rota" };
@@ -171,6 +171,10 @@ async function refresh() {
   }
 }
 
+// Entrega atual: a que o entregador aceitou e ainda não terminou (pedido devolvido por "não pagou" não conta).
+function current() { return data.mine.find((o) => o.acceptedAt && o.payStage !== "nao_pagou") || null; }
+const PAY_SHORT = { pix: "Pix", dinheiro: "Dinheiro", cartao: "Cartão", pix_online: "Pix pago no app", credito: "Crédito do app" };
+const payLabel = (o) => (o.collect.kind === "pago" ? "Já pago ✓" : PAY_SHORT[o.payment?.method] || "Pagamento na entrega");
 function find(id) { return [...data.mine, ...data.available].find((o) => o.id === id); }
 function itemsCount(o) { return o.items.reduce((s, i) => s + i.qty, 0); }
 
@@ -213,14 +217,38 @@ function renderList() {
 
 function card(o, available) {
   const c = o.customer;
+  if (available) return availableCard(o);
+  const cur = current();
+  const isCur = cur?.id === o.id;
+  const back = o.payStage === "nao_pagou";
+  // Depois da primeira entrega do dia, os pedidos que esperam ficam vermelhos até serem aceitos.
+  const queue = !isCur && !back && (Boolean(cur) || data.deliveredToday > 0);
+  const cls = isCur ? " cur" : back || queue ? " queue" : "";
+  const chip = isCur ? `<span class="st cur">Em andamento</span>` : back ? `<span class="st queue">Voltando à loja</span>` : queue ? `<span class="st queue">Na fila</span>` : `<span class="st">${STATUS[o.status] || o.status}</span>`;
+  const btn = isCur || back ? "" : cur
+    ? `<button class="btn accept" disabled>Termine o pedido #${cur.id} primeiro</button>`
+    : `<button class="btn ok accept" data-accept="${o.id}">Aceitar pedido</button>`;
+  return `<article class="job${cls}" data-open="${o.id}" role="button" tabindex="0" aria-label="Abrir pedido ${o.id}">
+    <div class="top"><span class="id">#${o.id}</span>${chip}</div>
+    <h3>${esc(c.bairro)}</h3>
+    <div class="addr">${esc(c.street)}, ${esc(c.number)}${c.complement ? ` · ${esc(c.complement)}` : ""}</div>
+    <div class="meta">${esc(String(c.name || "").trim().split(/\s+/)[0])} · ${itemsCount(o)} alfajor${itemsCount(o) === 1 ? "" : "es"} · <b>${brl(o.total)}</b></div>
+    <div class="pm">${esc(payLabel(o))}</div>
+    ${isCur && o.arrivedAt && o.payStage && o.payStage !== "confirmado" && o.collect.kind !== "pago" ? `<div class="stage-line ${o.payStage}">${STAGE[o.payStage]}</div>` : ""}
+    ${isCur ? `<div class="cur-hint">Toque para abrir a entrega ›</div>` : ""}
+    ${btn}
+  </article>`;
+}
+
+function availableCard(o) {
+  const c = o.customer;
   return `<article class="job" data-open="${o.id}" role="button" tabindex="0" aria-label="Abrir pedido ${o.id}">
     <div class="top"><span class="id">#${o.id}</span><span class="st ${o.status}">${STATUS[o.status] || o.status}</span></div>
     <h3>${esc(c.bairro)}</h3>
     <div class="addr">${esc(c.street)}, ${esc(c.number)}${c.complement ? ` · ${esc(c.complement)}` : ""}</div>
     <div class="meta">${esc(c.name)} · ${itemsCount(o)} alfajor${itemsCount(o) === 1 ? "" : "es"} · ${brl(o.total)}</div>
     <div class="collect ${o.collect.kind === "pago" ? "pago" : ""}">${esc(o.collect.text)}</div>
-    ${o.arrivedAt && o.payStage && o.payStage !== "confirmado" && o.collect.kind !== "pago" ? `<div class="stage-line ${o.payStage}">${STAGE[o.payStage]}</div>` : ""}
-    ${available ? `<button class="btn take" data-take="${o.id}">Pegar esta entrega</button>` : ""}
+    <button class="btn take" data-take="${o.id}">Pegar esta entrega</button>
   </article>`;
 }
 
@@ -229,6 +257,8 @@ document.addEventListener("click", async (e) => {
   if (t) { setTab(t.dataset.tab); return; }
   const ho = e.target.closest("[data-hopen]");
   if (ho) { openHist(Number(ho.dataset.hopen)); return; }
+  const acc = e.target.closest("[data-accept]");
+  if (acc) { e.stopPropagation(); return aceitar(Number(acc.dataset.accept), acc); }
   const take = e.target.closest("[data-take]");
   if (take) { e.stopPropagation(); return pegar(Number(take.dataset.take), take); }
   const open = e.target.closest("[data-open]");
@@ -247,6 +277,16 @@ async function pegar(id, btn) {
     await api("PATCH", { id, action: "pegar" });
     toast(`#${id} é seu 🏍️`);
     tab = "mine"; tabbar?.refresh(); await refresh(); openDetail(id);
+  } catch (error) { toast(error.message, true); refresh(); }
+}
+
+async function aceitar(id, btn, thenOpen = true) {
+  if (btn) { btn.disabled = true; btn.textContent = "Aceitando…"; }
+  try {
+    await api("PATCH", { id, action: "aceitar" });
+    toast(`#${id} aceito. Boa entrega! 🏍️`);
+    await refresh();
+    if (thenOpen && !openId) openDetail(id);
   } catch (error) { toast(error.message, true); refresh(); }
 }
 
@@ -294,8 +334,11 @@ function renderDetail(o) {
   const c = o.customer;
   const mine = o.driverId === auth.driver?.id;
   const l = links(o);
+  const cur = current();
+  const accepted = Boolean(o.acceptedAt) && o.payStage !== "nao_pagou";
+  const pending = mine && !accepted && o.payStage !== "nao_pagou"; // na minha lista, ainda sem aceitar
   $("detail").innerHTML = `
-    <header class="dhdr"><button class="back" id="back" aria-label="Voltar">←</button><b>Pedido #${o.id}</b><span class="st ${o.status}">${STATUS[o.status] || o.status}</span></header>
+    <header class="dhdr"><button class="back" id="back" aria-label="Voltar">←</button><b>Pedido #${o.id}</b>${accepted ? `<span class="st cur">Em andamento</span>` : pending && cur ? `<span class="st queue">Na fila</span>` : `<span class="st ${o.status}">${STATUS[o.status] || o.status}</span>`}</header>
     <div class="dbody">
       <div class="box">
         <h2>${esc(c.bairro)}</h2>
@@ -308,7 +351,7 @@ function renderDetail(o) {
         <a class="wa" href="${l.wa}" target="_blank" rel="noopener"><span>💬</span>WhatsApp</a>
         <a href="${l.tel}"><span>📞</span>Ligar</a>
       </div>
-      <div class="collect ${o.collect.kind === "pago" ? "pago" : ""}" style="margin:0;font-size:17px">${esc(o.collect.text)}</div>
+      ${!mine || o.arrivedAt ? `<div class="collect ${o.collect.kind === "pago" ? "pago" : ""}" style="margin:0;font-size:17px">${esc(o.collect.text)}</div>` : ""}
       <div class="box">
         <p class="label">Levar</p>
         <ul class="items">${o.items.map((i) => `<li><b>${i.qty}x</b>${esc(i.name)}</li>`).join("")}</ul>
@@ -317,14 +360,22 @@ function renderDetail(o) {
         ${o.creditUsed ? `<div class="promo-tag">💰 Crédito do troco usado: −${brl(o.creditUsed)}</div>` : ""}
         <div class="sum"><span>Total do pedido</span><b>${brl(o.total)}</b></div>
       </div>
-      ${!mine ? `<button class="btn" data-take="${o.id}">Pegar esta entrega</button>` : actions(o)}
+      ${!mine ? `<button class="btn" data-take="${o.id}">Pegar esta entrega</button>` : pending ? pendingBlock(o, cur) : actions(o)}
     </div>`;
   $("back").onclick = closeDetail;
+  if ($("accept")) $("accept").onclick = () => aceitar(o.id, $("accept"), false);
   if ($("go")) $("go").onclick = () => saiu(o.id);
   if ($("arrive")) $("arrive").onclick = () => cheguei(o.id);
   if ($("received")) $("received").onclick = () => openCollect(o);
   if ($("deliver")) $("deliver").onclick = () => entregar(o);
   if ($("notPaid")) $("notPaid").onclick = () => openNotPaid(o);
+}
+
+// Pedido da minha lista que ainda não foi aceito: só informação e o botão de aceitar.
+function pendingBlock(o, cur) {
+  if (cur) return `<div class="stage bad"><b>Na fila</b><span>Você está com o pedido #${cur.id} em andamento. Termine ele primeiro para aceitar este.</span></div>
+    <button class="btn accept" disabled>Termine o pedido #${cur.id} primeiro</button>`;
+  return `<button class="btn ok accept" id="accept">Aceitar pedido</button>`;
 }
 
 // Botões e avisos do detalhe, conforme a etapa do pagamento na chegada.

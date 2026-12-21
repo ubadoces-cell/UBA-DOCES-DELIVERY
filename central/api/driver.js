@@ -71,6 +71,13 @@ async function currentDriver(req, sql) {
   return { driver, settings };
 }
 
+// Outra entrega já aceita e ainda não finalizada (pedido devolvido por "não pagou" não conta).
+async function currentAccepted(sql, driverId, exceptId) {
+  const r = await sql.query(`SELECT id FROM delivery_orders WHERE driver_id=$1 AND accepted_at IS NOT NULL AND id<>$2
+    AND status = ANY($3::text[]) AND COALESCE(pay_stage,'') <> 'nao_pagou' ORDER BY accepted_at LIMIT 1`, [driverId, exceptId, ACTIVE]);
+  return r[0] || null;
+}
+
 async function list(req, res, sql) {
   const { driver, settings } = await currentDriver(req, sql);
   const rows = await sql.query(`SELECT * FROM delivery_orders
@@ -196,9 +203,20 @@ async function act(req, res, sql) {
     if (!fresh[0]?.pix) throw httpError(502, "Não deu pra gerar o QR agora. Use a chave Pix da UBA.");
     return res.status(200).json({ order: forDriver(fresh[0]) });
   }
+  // Aceitar o pedido: vira a entrega atual do entregador (só uma por vez).
+  if (body.action === "aceitar") {
+    const other = await currentAccepted(sql, driver.id, id);
+    if (other) throw httpError(409, `Termine o pedido #${other.id} primeiro.`);
+    const rows = await sql.query(`UPDATE delivery_orders SET accepted_at = COALESCE(accepted_at, NOW()), updated_at=NOW() WHERE id=$1 RETURNING *`, [id]);
+    return res.status(200).json({ order: forDriver(rows[0]) });
+  }
   // Chegou no endereço: o cliente passa a ver "pague ao entregador" e a cobrança começa.
   if (body.action === "cheguei") {
     let cur = row;
+    if (!cur.accepted_at) {
+      // Pedido antigo, sem aceite: chegar no local conta como aceitar (o entregador já está lá).
+      cur = (await sql.query(`UPDATE delivery_orders SET accepted_at = NOW() WHERE id=$1 RETURNING *`, [id]))[0];
+    }
     if (cur.status !== "saiu") cur = await setStatus(sql, id, "saiu");
     if (cur.arrived_at && cur.pay_stage) return res.status(200).json({ order: forDriver(cur) });
     const stage = needsCharge(cur) ? "aguardando" : "confirmado";

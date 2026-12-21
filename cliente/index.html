@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@1,500;1,600&family=Montserrat:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css?v=19">
+  <link rel="stylesheet" href="/style.css?v=20">
 </head>
 <body>
   <div class="app" id="app">
@@ -426,6 +426,15 @@
         <button class="btn-y" id="pixCopy" type="button">Copiar código Pix</button>
         <p class="pix-wait" id="pixWait"><span class="spin" aria-hidden="true"></span>Esperando o pagamento…</p>
       </section>
+      <section class="paynow" id="payNow" aria-live="polite" hidden>
+        <div class="pn-road" aria-hidden="true"><span class="pn-bike">🛵</span></div>
+        <span class="arrive-badge">Pedido <span id="payId"></span></span>
+        <h2>O entregador chegou!</h2>
+        <p class="arrive-lead" id="payLead"></p>
+        <div class="arrive-amount" id="payAmount"></div>
+        <div class="arrive-how" id="payHow"></div>
+        <button type="button" class="btn-y" id="payPaid">Já paguei</button>
+      </section>
       <ol class="timeline" id="timeline"></ol>
       <div class="card totals done-totals" id="doneTotals"></div>
       <a class="btn-wa" id="doneWa" target="_blank" rel="noopener" hidden>
@@ -465,9 +474,9 @@
       <button type="button" class="btn-ghost" id="arriveMin">Minimizar</button>
     </div>
   </div>
-  <button type="button" class="arrive-pill" id="arrivePill" hidden><span aria-hidden="true">🛵</span> <b>Entregador chegou</b> · toque para pagar</button>
+  <button type="button" class="arrive-pill" id="arrivePill" hidden><span class="ap-moto" aria-hidden="true">🛵</span><span class="ap-txt"><b>Entregador chegou</b><small>toque para pagar</small></span><svg class="ap-clock" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path class="ap-hand" d="M12 12V6.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M12 12l3.4 2" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>
 
   <div class="toast-wrap" id="toasts" aria-live="polite"></div>
-  <script type="module" src="/app.js?v=20"></script>
+  <script type="module" src="/app.js?v=21"></script>
 </body>
 </html>

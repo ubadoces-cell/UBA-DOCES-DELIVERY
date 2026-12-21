@@ -21,6 +21,7 @@ export const publicRow = (r) => ({
   driverId: r.driver_id || null,
   collected: r.collected || null,
   arrivedAt: r.arrived_at || null,
+  acceptedAt: r.accepted_at || null,
   payStage: r.pay_stage || null,
   payStageAt: r.pay_stage_at || null,
   createdAt: r.created_at,
@@ -31,7 +32,8 @@ export async function setStatus(sql, id, status, extraSql = "", extraParams = []
   const rows = await sql.query(`UPDATE delivery_orders SET status=$2, updated_at=NOW(),
     history = history || jsonb_build_array(jsonb_build_object('status',$2::text,'at',NOW())),
     pay_stage = CASE WHEN $2::text IN ('novo','confirmado','preparando') THEN NULL ELSE pay_stage END,
-    arrived_at = CASE WHEN $2::text IN ('novo','confirmado','preparando') THEN NULL ELSE arrived_at END${extraSql}
+    arrived_at = CASE WHEN $2::text IN ('novo','confirmado','preparando') THEN NULL ELSE arrived_at END,
+    accepted_at = CASE WHEN $2::text IN ('novo','confirmado','preparando') THEN NULL ELSE accepted_at END${extraSql}
     WHERE id=$1 RETURNING *`, [id, status, ...extraParams]);
   const row = rows[0] || null;
   // Crédito do troco usado neste pedido: volta para o cliente se cancelar (e sai de novo se reabrir).

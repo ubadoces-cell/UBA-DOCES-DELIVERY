@@ -78,7 +78,7 @@ async function update(req, res, sql) {
       const { settings } = await loadSettings(sql);
       if (!settings.drivers.some((d) => d.id === driverId)) throw httpError(400, "Entregador não encontrado.");
     }
-    const rows = await sql.query(`UPDATE delivery_orders SET driver_id=$2, updated_at=NOW() WHERE id=$1 RETURNING *`, [id, driverId]);
+    const rows = await sql.query(`UPDATE delivery_orders SET driver_id=$2, accepted_at = CASE WHEN driver_id IS DISTINCT FROM $2 THEN NULL ELSE accepted_at END, updated_at=NOW() WHERE id=$1 RETURNING *`, [id, driverId]);
     if (!rows[0]) throw httpError(404, "Pedido não encontrado.");
     return res.status(200).json({ order: publicRow(rows[0]) });
   }
