@@ -97,6 +97,17 @@ test("entregador deixa o troco de crédito: lança uma vez só (idempotente)", a
   assert.equal(t.data.changeCredit, 5.01);
 });
 
+test("pedido feito como Pix mas pago em dinheiro na entrega: troco pode virar crédito", async () => {
+  const phone = "88999992099";
+  const r = await place(phone, { payment: { method: "pix" } });
+  assert.equal(r.code, 201);
+  const id = r.data.id; await take(id);
+  const total = r.data.order.total;
+  const res = await receive(id, { method: "dinheiro", amount: 50 }, Math.round((50 - total) * 100) / 100);
+  assert.equal(res.code, 200, JSON.stringify(res.data));
+  assert.equal(await balance(phone), Math.round((50 - total) * 100) / 100);
+});
+
 test("o crédito vale em outro formato de WhatsApp, entra no próximo pedido, é limitado ao total e volta no cancelamento", async () => {
   const phone = "88999992002";
   const first = await place(phone); await take(first.data.id);

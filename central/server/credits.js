@@ -38,7 +38,8 @@ export function checkChangeCredit(row, value, maxByCash = null) {
   const amount = round(value);
   if (!Number.isFinite(amount) || amount <= 0) throw httpError(422, "Diga quanto do troco ficou de crédito.");
   if (amount > CREDIT_MAX_CHANGE) throw httpError(422, `O troco que fica de crédito pode ser de até R$ ${CREDIT_MAX_CHANGE},00.`);
-  if (row.payment?.method !== "dinheiro") throw httpError(422, "Só pedido pago em dinheiro pode deixar troco de crédito.");
+  // Quando o entregador informa o dinheiro recebido (maxByCash), vale mesmo que o pedido tenha sido feito como Pix/cartão.
+  if (maxByCash === null && row.payment?.method !== "dinheiro") throw httpError(422, "Só pedido pago em dinheiro pode deixar troco de crédito.");
   if (!phoneKey(row.customer?.phone)) throw httpError(422, "Pedido sem WhatsApp válido para guardar o crédito.");
   const cap = maxByCash !== null ? round(maxByCash) : row.payment?.change > 0 ? round(row.payment.change) : CREDIT_MAX_CHANGE;
   if (amount > cap + 0.001) throw httpError(422, `O troco deste pedido é de no máximo R$ ${cap.toFixed(2).replace(".", ",")}.`);
