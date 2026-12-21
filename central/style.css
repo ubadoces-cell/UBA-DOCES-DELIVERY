@@ -82,7 +82,7 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
 .main{max-width:var(--wide);margin:0 auto;min-width:0;padding:22px 24px calc(124px + env(safe-area-inset-bottom))}
 .head{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-bottom:16px}
 .head p{margin:4px 0 0;font-size:14px}
-.kpis{display:grid;grid-template-columns:repeat(4,minmax(120px,1fr));gap:10px}
+.kpis{display:grid;grid-template-columns:repeat(5,minmax(110px,1fr));gap:10px}
 .kpis div{background:var(--glass);border:1px solid var(--glass-edge);box-shadow:var(--glass-shadow);border-radius:16px;padding:10px 14px}
 .kpis span{display:block;font-size:11px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.8px}
 .kpis b{font-size:20px}
@@ -367,7 +367,7 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
   .store-mode{flex:0 0 auto}
   .store-mode button{padding:8px 10px;font-size:11.5px}
   .main{padding:14px 12px calc(110px + env(safe-area-inset-bottom))}
-  .kpis{grid-template-columns:repeat(4,1fr);gap:6px;width:100%}
+  .kpis{grid-template-columns:repeat(3,1fr);gap:6px;width:100%}
   .kpis div{padding:8px 8px;border-radius:12px}
   .kpis span{font-size:9.5px;letter-spacing:.3px}
   .kpis b{font-size:14px}

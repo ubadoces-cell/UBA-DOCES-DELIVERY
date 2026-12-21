@@ -164,12 +164,15 @@ async function loadOrders() {
 function renderKpis() {
   const today = dayKey(Date.now());
   const todays = orders.filter((o) => dayKey(o.createdAt) === today && o.status !== "cancelado");
-  const money = todays.reduce((s, o) => s + o.total, 0);
+  // Vendas = alfajores (itens menos crédito do troco usado); Entregas = taxas de entrega cobradas.
+  const sales = todays.reduce((s, o) => s + Math.max(0, (o.subtotal || 0) - (o.creditUsed || 0)), 0);
+  const fees = todays.reduce((s, o) => s + (o.fee || 0), 0);
   const waiting = orders.filter((o) => o.status === "novo").length;
   $("kNew").textContent = waiting;
   $("kToday").textContent = todays.length;
-  $("kMoney").textContent = brl(money);
-  $("kAvg").textContent = brl(todays.length ? money / todays.length : 0);
+  $("kMoney").textContent = brl(sales);
+  $("kFees").textContent = brl(fees);
+  $("kAvg").textContent = brl(todays.length ? sales / todays.length : 0);
   tabbar?.badge("pedidos", waiting ? String(waiting) : "");
   $("clock").textContent = new Intl.DateTimeFormat("pt-BR", { timeZone: TIME_ZONE, weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }).format(new Date());
 }

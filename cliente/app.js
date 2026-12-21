@@ -100,7 +100,17 @@ function renderCredit() {
 }
 $("useCredit").addEventListener("change", () => { useCredit = $("useCredit").checked; showErr(""); renderFlow(); });
 
-function renderPromoChip() { $("promoPill").hidden = !(promoAvailable() && eligOk()); }
+// O aviso do 1º pedido fica no próprio chip da entrega ("Entrega grátis no 1º pedido").
+function renderPromoChip() { $("promoPill").hidden = true; updateFeeFact(); }
+function updateFeeFact() {
+  const fees = activeBairros().map((f) => feeFor(settings, f.bairro));
+  if (settings.allowOtherBairro || !settings.fees.length) fees.push(feeFor(settings, "") ?? settings.defaultFee);
+  const min = Math.min(...fees); const max = Math.max(...fees);
+  const paid = fees.filter((f) => f > 0); const minPaid = paid.length ? Math.min(...paid) : 0;
+  $("factFee").textContent = promoAvailable() ? "Entrega grátis no 1º pedido"
+    : !fees.length ? "Entrega a combinar" : max === 0 ? "Entrega grátis" : min === max ? `Entrega ${brl(min)}` : `Entrega a partir de ${brl(minPaid)}`;
+}
+
 function openPromo() {
   $("promo").hidden = false; document.body.classList.add("lock");
   $("promoCard").focus({ preventScroll: true });
@@ -161,10 +171,7 @@ function renderStore() {
   else msg = "Fechado agora";
   st.querySelector("span").textContent = msg;
 
-  const fees = activeBairros().map((f) => feeFor(settings, f.bairro));
-  if (settings.allowOtherBairro || !settings.fees.length) fees.push(feeFor(settings, "") ?? settings.defaultFee);
-  const min = Math.min(...fees); const max = Math.max(...fees);
-  $("factFee").textContent = !fees.length ? "Entrega a combinar" : max === 0 ? "Entrega grátis" : min === max ? `Entrega ${brl(min)}` : `Entrega a partir de ${min ? brl(min) : "grátis"}`;
+  updateFeeFact();
   $("factPay").textContent = pixOnline ? "Pix no app ou na entrega" : "Pague na entrega";
   if (settings.minOrder) {
     $("facts").insertAdjacentHTML("beforeend", `<li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1.2 11.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8Z" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>Pedido mín. ${brl(settings.minOrder)}</span></li>`);
