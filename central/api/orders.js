@@ -6,6 +6,7 @@ import { loadSettings } from "../server/settings.js";
 import { attachPix, refreshPix } from "../server/pix.js";
 import { asaasEnabled } from "../server/asaas.js";
 import { hasPriorOrder, publicRow, setStatus } from "../server/orders.js";
+import { addChangeCredit, checkChangeCredit, creditBalance, spendCredit } from "../server/credits.js";
 import { geoCheck } from "../server/geocheck.js";
 import { listDriverLocations } from "../server/locations.js";
 
@@ -16,17 +17,24 @@ async function create(req, res, sql) {
   const body = readBody(req);
   // Frete grátis no 1º pedido: só quando o cliente aceitou, a loja deixa e esse WhatsApp nunca pediu antes.
   const firstOrder = settings.firstOrderFree && body.promo === PROMO_FIRST && !(await hasPriorOrder(sql, body.customer?.phone));
-  const { errors, order } = buildOrder(settings, body, { pixOnline: asaasEnabled(), firstOrder });
+  // Crédito do troco: o saldo vem do banco (nunca do navegador) e desconta sozinho, a menos que o cliente desligue.
+  const credit = body.useCredit === false ? 0 : await creditBalance(sql, body.customer?.phone);
+  const { errors, order } = buildOrder(settings, body, { pixOnline: asaasEnabled(), firstOrder, credit });
   if (errors.length) return res.status(422).json({ error: errors[0], errors });
   // Confere sozinho se o GPS do cliente bate com o endereço digitado.
   if (order.customer.location) order.customer.location.check = await geoCheck(order.customer);
   const token = randomBytes(12).toString("base64url");
-  const rows = await sql.query(`INSERT INTO delivery_orders(token,customer,items,subtotal,fee,total,payment,notes,history,promo)
-    VALUES($1,$2::jsonb,$3::jsonb,$4,$5,$6,$7::jsonb,$8,$9::jsonb,$10) RETURNING id, created_at`, [
+  const rows = await sql.query(`INSERT INTO delivery_orders(token,customer,items,subtotal,fee,total,payment,notes,history,promo,credit_used)
+    VALUES($1,$2::jsonb,$3::jsonb,$4,$5,$6,$7::jsonb,$8,$9::jsonb,$10,$11) RETURNING id, created_at`, [
     token, JSON.stringify(order.customer), JSON.stringify(order.items), order.subtotal, order.fee, order.total,
-    JSON.stringify(order.payment), order.notes, JSON.stringify([{ status: "novo", at: new Date().toISOString() }]), order.promo,
+    JSON.stringify(order.payment), order.notes, JSON.stringify([{ status: "novo", at: new Date().toISOString() }]), order.promo, order.creditUsed,
   ]);
   const id = rows[0].id;
+  if (order.creditUsed > 0 && !(await spendCredit(sql, id, order.customer.phone, order.creditUsed))) {
+    // Dois pedidos ao mesmo tempo gastaram o mesmo crédito: este perde e o cliente refaz com o saldo certo.
+    await sql.query(`DELETE FROM delivery_orders WHERE id=$1`, [id]);
+    throw httpError(409, "Seu crédito mudou agora há pouco. Confira o total e envie o pedido de novo.");
+  }
   const pix = order.payment.method === "pix_online" ? await attachPix(sql, id, order.total) : null;
   return res.status(201).json({
     id, token, createdAt: rows[0].created_at, order, whatsapp: settings.whatsapp,
@@ -39,7 +47,7 @@ async function eligibility(req, res, sql) {
   const { settings } = await loadSettings(sql);
   const key = phoneKey(req.query?.primeiro);
   const eligible = Boolean(settings.firstOrderFree && key && !(await hasPriorOrder(sql, req.query.primeiro)));
-  return res.status(200).json({ eligible });
+  return res.status(200).json({ eligible, credit: await creditBalance(sql, req.query.primeiro) });
 }
 
 async function list(req, res, sql) {
@@ -75,6 +83,12 @@ async function update(req, res, sql) {
     return res.status(200).json({ order: publicRow(rows[0]) });
   }
   if (!STATUSES.includes(body.status) || !id) throw httpError(400, "Pedido ou status inválido.");
+  // Entregue com o troco deixado de crédito pelo cliente (a Central entregou).
+  if (body.status === "entregue" && Number(body.changeCredit) > 0) {
+    const found = (await sql.query(`SELECT * FROM delivery_orders WHERE id=$1`, [id]))[0];
+    if (!found) throw httpError(404, "Pedido não encontrado.");
+    await addChangeCredit(sql, found, checkChangeCredit(found, body.changeCredit));
+  }
   const row = await setStatus(sql, id, body.status);
   if (!row) throw httpError(404, "Pedido não encontrado.");
   return res.status(200).json({ order: publicRow(row) });

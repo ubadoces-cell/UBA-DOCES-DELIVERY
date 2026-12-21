@@ -707,3 +707,32 @@ html[data-tema="escuro"] .search input{color:var(--ink)}
 html[data-tema="escuro"] .promo{background:rgba(0,0,0,.7)}
 html[data-tema="escuro"] .promo-card{border:1px solid var(--line);box-shadow:0 30px 70px -20px rgba(0,0,0,.9)}
 html[data-tema="escuro"] .promo-card h2 em{color:var(--p-text)}
+
+/* ---- crédito do troco ---- */
+.seg.stack{flex-direction:column}
+.seg.stack label{flex:none}
+.seg.stack span{text-align:left;padding:13px 14px}
+.seg.stack span b{display:block;font-weight:800}
+.seg.stack span small{display:block;margin-top:3px;font-weight:600;font-size:12.5px;line-height:1.35;color:var(--muted)}
+.seg.stack input:checked+span small{color:var(--ink2)}
+.store-facts li.credit-pill{background:var(--ok-soft);border-color:var(--ok);color:var(--ok)}
+.credit-card{display:flex;align-items:center;gap:12px;margin:0 16px 14px;padding:14px;border-radius:var(--r);background:var(--ok-soft);border:1.5px solid var(--ok)}
+.credit-card[hidden]{display:none}
+.credit-card .cc-ico{font-size:26px;line-height:1}
+.credit-card .cc-txt b{display:block;font-size:15.5px;color:var(--ok)}
+.credit-card .cc-txt small{display:block;margin-top:2px;font-size:12.5px;line-height:1.35;color:var(--ink2)}
+.credit-use{display:flex;align-items:center;gap:12px;margin:0 0 14px;padding:12px 14px;border-radius:14px;background:var(--ok-soft);border:1.5px solid var(--ok);cursor:pointer}
+.credit-use[hidden]{display:none}
+.credit-use input{position:absolute;opacity:0;pointer-events:none}
+.credit-use .cu-box{flex:none;width:24px;height:24px;border-radius:8px;border:2px solid var(--ok);background:var(--card);display:grid;place-items:center;transition:background .15s}
+.credit-use input:checked+.cu-box{background:var(--ok)}
+.credit-use input:checked+.cu-box::after{content:"";width:6px;height:11px;border:solid #fff;border-width:0 2.5px 2.5px 0;transform:rotate(45deg) translate(-1px,-1px)}
+.credit-use input:focus-visible+.cu-box{outline:3px solid var(--p2);outline-offset:2px}
+.credit-use .cu-txt b{display:block;font-size:14.5px;color:var(--ink)}
+.credit-use .cu-txt small{display:block;margin-top:2px;font-size:12.5px;color:var(--ink2)}
+.totals .credit-line{color:var(--ok);font-weight:800}
+html[data-tema="escuro"] .credit-card,html[data-tema="escuro"] .credit-use{background:rgba(20,160,106,.14)}
+html[data-tema="escuro"] .store-facts li.credit-pill{background:rgba(20,160,106,.18)}
+html[data-tema="escuro"] .credit-use .cu-box{background:transparent}
+.covered{margin:0 0 14px;padding:12px 14px;border-radius:14px;background:var(--ok-soft);color:var(--ok);font-weight:800;font-size:14px;line-height:1.4}
+.covered[hidden]{display:none}

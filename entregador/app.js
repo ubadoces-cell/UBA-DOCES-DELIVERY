@@ -4,6 +4,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const brl = (n) => `R$ ${Number(n || 0).toFixed(2).replace(".", ",")}`;
 const KEY = "uba-entregador";
 const SOUND_KEY = "uba-entregador-som";
+const CREDIT_MAX = 50; // troco máximo que pode virar crédito
 const STATUS = { confirmado: "Confirmado", preparando: "Separando", saiu: "Em rota" };
 
 let auth = load();
@@ -263,6 +264,7 @@ function renderDetail(o) {
         <ul class="items">${o.items.map((i) => `<li><b>${i.qty}x</b>${esc(i.name)}</li>`).join("")}</ul>
         ${o.notes ? `<div class="note">📝 ${esc(o.notes)}</div>` : ""}
         ${o.promo ? `<div class="promo-tag">🎁 ${esc(o.promo)}</div>` : ""}
+        ${o.creditUsed ? `<div class="promo-tag">💰 Crédito do troco usado: −${brl(o.creditUsed)}</div>` : ""}
         <div class="sum"><span>Total do pedido</span><b>${brl(o.total)}</b></div>
       </div>
       ${!mine ? `<button class="btn" data-take="${o.id}">Pegar esta entrega</button>`
@@ -370,32 +372,77 @@ function renderCash(o, method) {
       <div class="field"><label for="got">Quanto o cliente te deu?</label>
         <div class="money"><span>R$</span><input id="got" inputmode="decimal" value="${String(changeFor.toFixed(2)).replace(".", ",")}"></div></div>
       <p class="change" id="change"></p>
-      ${pixChange ? `<p class="hint">O cliente pediu o troco no Pix (${esc(p.changeKey)}). Avise a Central para mandar.</p>` : ""}
+      ${pixChange ? `<p class="hint">O cliente pediu o troco no Pix (${esc(p.changeKey)}). Avise a Central para mandar.</p>` : `
+      <div class="troco" id="troco" hidden>
+        <div class="tr-h"><span>Troco</span><b id="trAmt">R$ 0,00</b></div>
+        ${p.changeVia === "credito" ? `<p class="tr-pick">💰 No pedido o cliente escolheu deixar o troco de crédito no app.</p>` : ""}
+        <div class="tr-opts" role="group" aria-label="O que fazer com o troco">
+          <button type="button" data-tm="dinheiro">Entreguei o troco</button>
+          <button type="button" data-tm="credito">Cliente deixou de crédito no app</button>
+        </div>
+        <div class="field" id="crField" hidden><label for="cr">Valor que fica de crédito</label>
+          <div class="money"><span>R$</span><input id="cr" inputmode="decimal"></div></div>
+        <p class="hint" id="trHint"></p>
+      </div>`}
       <button class="btn ok" id="done">Recebi · Entregue ✓</button>
       ${otherMethods("dinheiro")}<button class="link" id="cancel">Voltar</button>`;
   bindMethods(o);
   $("cancel").onclick = closeSheet;
   const got = $("got");
   const value = () => Number(String(got?.value || "").replace(/\./g, "").replace(",", ".")) || 0;
+  // Troco: devolvido em dinheiro ou deixado de crédito no app (o servidor guarda no WhatsApp do cliente).
+  let trMode = p.changeVia === "credito" ? "credito" : "dinheiro";
+  let crEdited = false;
+  const num = (el) => Number(String(el?.value || "").replace(/\./g, "").replace(",", ".")) || 0;
+  const money2 = (n) => String(n.toFixed(2)).replace(".", ",");
+  let creditOut = 0;
   const sync = () => {
     if (!got) return;
     const v = value();
-    $("change").textContent = v < o.total ? `Faltam ${brl(o.total - v)}` : v > o.total ? `Troco: ${brl(v - o.total)}${pixChange ? " (no Pix)" : ""}` : "Valor certinho, sem troco";
+    const change = Math.round((v - o.total) * 100) / 100;
+    $("change").textContent = v < o.total ? `Faltam ${brl(o.total - v)}` : v > o.total ? `Troco: ${brl(change)}${pixChange ? " (no Pix)" : ""}` : "Valor certinho, sem troco";
     $("change").style.color = v < o.total ? "var(--bad)" : "var(--warn)";
-    $("done").disabled = v < o.total;
+    let ok = v >= o.total;
+    creditOut = 0;
+    const box = $("troco");
+    if (box) {
+      const max = Math.min(CREDIT_MAX, change);
+      box.hidden = change <= 0;
+      $("trAmt").textContent = brl(change);
+      box.querySelectorAll("[data-tm]").forEach((b) => b.classList.toggle("on", b.dataset.tm === trMode));
+      $("crField").hidden = trMode !== "credito";
+      if (change > 0 && trMode === "credito") {
+        if (!crEdited) $("cr").value = money2(max);
+        const c = Math.round(num($("cr")) * 100) / 100;
+        const bad = c <= 0 || c > max + 0.001;
+        $("trHint").textContent = bad ? `Coloque um valor de R$ 0,01 até ${brl(max)}.` : `${brl(c)} vai para o crédito do cliente${change - c > 0.004 ? ` · devolva ${brl(change - c)} em dinheiro` : ""}.`;
+        $("trHint").style.color = bad ? "var(--bad)" : "var(--ok)";
+        if (bad) ok = false; else creditOut = c;
+      } else {
+        $("trHint").textContent = change > 0 ? `Entregue ${brl(change)} de troco ao cliente.` : "";
+        $("trHint").style.color = "";
+      }
+      $("done").textContent = creditOut > 0 ? `Recebi · ${brl(creditOut)} de crédito · Entregue ✓` : "Recebi · Entregue ✓";
+    }
+    $("done").disabled = !ok;
   };
-  if (got) { got.oninput = sync; sync(); }
-  $("done").onclick = () => finish(o, { method, amount: method === "cartao" ? o.total : value() });
+  if (got) {
+    got.oninput = sync;
+    $("sheetIn").querySelectorAll("[data-tm]").forEach((b) => { b.onclick = () => { trMode = b.dataset.tm; sync(); }; });
+    if ($("cr")) $("cr").oninput = () => { crEdited = true; sync(); };
+    sync();
+  }
+  $("done").onclick = () => finish(o, { method, amount: method === "cartao" ? o.total : value() }, creditOut);
 }
 
-async function finish(o, collected) {
+async function finish(o, collected, changeCredit = 0) {
   const btn = $("done");
   btn.disabled = true; btn.textContent = "Finalizando…";
   try {
-    await api("PATCH", { id: o.id, action: "entregue", collected });
+    await api("PATCH", { id: o.id, action: "entregue", collected, ...(changeCredit > 0 ? { changeCredit } : {}) });
     closeSheet();
     beep([1319, 1568]);
-    toast(`#${o.id} entregue ✓ Valeu!`);
+    toast(changeCredit > 0 ? `#${o.id} entregue ✓ ${brl(changeCredit)} ficou de crédito do cliente 💰` : `#${o.id} entregue ✓ Valeu!`);
     openId = null;
     await refresh();
     closeDetail();

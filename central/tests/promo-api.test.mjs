@@ -24,8 +24,8 @@ await call(config, { method: "PUT", auth: true, body: { mode: "aberto" } });
 
 test("elegibilidade pública: só diz sim/não", async () => {
   const r = await call(orders, { query: { primeiro: "88999990001" } });
-  assert.equal(r.code, 200); assert.deepEqual(r.data, { eligible: true });
-  assert.deepEqual((await call(orders, { query: { primeiro: "12" } })).data, { eligible: false });
+  assert.equal(r.code, 200); assert.deepEqual(r.data, { eligible: true, credit: 0 });
+  assert.deepEqual((await call(orders, { query: { primeiro: "12" } })).data, { eligible: false, credit: 0 });
   assert.equal((await call(orders, {})).code, 401); // lista de pedidos continua só com senha
 });
 
@@ -34,7 +34,7 @@ test("1º pedido com aceite zera a frete; o 2º com o mesmo WhatsApp paga normal
   assert.equal(first.code, 201);
   assert.equal(first.data.order.fee, 0); assert.equal(first.data.order.promo, "1º pedido: frete grátis");
   assert.equal(first.data.order.total, first.data.order.subtotal);
-  assert.deepEqual((await call(orders, { query: { primeiro: "+55 88 99999-0002" } })).data, { eligible: false });
+  assert.deepEqual((await call(orders, { query: { primeiro: "+55 88 99999-0002" } })).data, { eligible: false, credit: 0 });
   const second = await call(orders, { method: "POST", body: order("88999990002", { promo: "primeiro-frete" }) });
   assert.equal(second.code, 201); assert.equal(second.data.order.fee, 0.99); assert.equal(second.data.order.promo, "");
   const list = await call(orders, { auth: true });
@@ -45,12 +45,12 @@ test("sem aceite o 1º pedido paga a taxa; pedido cancelado devolve o direito", 
   const a = await call(orders, { method: "POST", body: order("88999990003") });
   assert.equal(a.data.order.fee, 0.99);
   await call(orders, { method: "PATCH", auth: true, body: { id: a.data.id, status: "cancelado" } });
-  assert.deepEqual((await call(orders, { query: { primeiro: "88999990003" } })).data, { eligible: true });
+  assert.deepEqual((await call(orders, { query: { primeiro: "88999990003" } })).data, { eligible: true, credit: 0 });
 });
 
 test("loja com a promoção desligada não dá frete grátis", async () => {
   await call(config, { method: "PUT", auth: true, body: { firstOrderFree: false } });
-  assert.deepEqual((await call(orders, { query: { primeiro: "88999990004" } })).data, { eligible: false });
+  assert.deepEqual((await call(orders, { query: { primeiro: "88999990004" } })).data, { eligible: false, credit: 0 });
   const r = await call(orders, { method: "POST", body: order("88999990004", { promo: "primeiro-frete" }) });
   assert.equal(r.code, 201); assert.equal(r.data.order.fee, 0.99); assert.equal(r.data.order.promo, "");
 });

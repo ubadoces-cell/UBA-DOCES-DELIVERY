@@ -1,4 +1,4 @@
-import { DAY_NAMES, FEES_CITY, TIME_ZONE, bairroKey, brl, mapsUrl, normalizeSettings, paymentText, storeStatus } from "/shared/store.js?v=7";
+import { DAY_NAMES, FEES_CITY, TIME_ZONE, bairroKey, brl, mapsUrl, normalizeSettings, paymentText, storeStatus } from "/shared/store.js?v=8";
 import { mountTabbar } from "/tabbar.js?v=2";
 import { MAP_CENTER, googleMapsLink, initials, mapDrivers, mapOrders, sinceText } from "/map-utils.js?v=1";
 
@@ -231,10 +231,24 @@ function driverSelect(o) {
   </select></label>`;
 }
 
+// Troco em dinheiro: a Central escolhe, na hora de entregar, se devolveu o troco ou se o cliente deixou de crédito no app.
+const chgChoice = {};
+const chgDefault = (o) => (o.payment?.changeVia === "credito" ? "credito" : "dinheiro");
+function changeSelect(o) {
+  const p = o.payment || {};
+  if (p.method !== "dinheiro" || !(p.change > 0) || p.changeVia === "pix" || ["entregue", "cancelado"].includes(o.status)) return "";
+  const pick = chgChoice[o.id] || chgDefault(o);
+  return `<label class="drv chg${pick === "credito" ? " set" : ""}"><span>💰</span><select data-chg="${o.id}" aria-label="Troco do pedido #${o.id}">
+    <option value="dinheiro"${pick === "dinheiro" ? " selected" : ""}>Troco ${brl(p.change)} em dinheiro</option>
+    <option value="credito"${pick === "credito" ? " selected" : ""}>Troco ${brl(p.change)} de crédito</option>
+  </select></label>`;
+}
+const creditTags = (o) => `${o.changeCredit > 0 ? `<div><span class="tag ok credit-tag">💰 ${brl(o.changeCredit)} virou crédito</span></div>` : ""}${o.creditUsed > 0 ? `<div><span class="tag ok credit-tag">💰 Crédito do troco usado: −${brl(o.creditUsed)}</span></div>` : ""}`;
+
 function collectedText(o) {
   const c = o.collected;
   if (!c) return "";
-  const how = { pix_online: "Pix pelo site", pix_qr: "Pix (QR na entrega)", pix: "Pix", dinheiro: "dinheiro", cartao: "cartão" }[c.method] || c.method;
+  const how = { pix_online: "Pix pelo site", pix_qr: "Pix (QR na entrega)", pix: "Pix", dinheiro: "dinheiro", cartao: "cartão", credito: "crédito do app" }[c.method] || c.method;
   return `Recebido ${brl(c.amount)} · ${how}${c.by ? ` · ${esc(driverName(c.by) || c.by)}` : ""}`;
 }
 
@@ -252,7 +266,8 @@ function card(o) {
     <div class="money-line"><b>${brl(o.total)}</b>${pixTag(o)}</div>
     <div class="pay">${esc(paymentText(o.payment))}${o.fee ? ` · entrega ${brl(o.fee)}` : ""}</div>
     ${o.promo ? `<div><span class="tag ok promo-tag">🎁 ${esc(o.promo)}</span></div>` : ""}
-    ${driverSelect(o)}
+    ${creditTags(o)}
+    ${driverSelect(o)}${changeSelect(o)}
     ${NEXT[o.status] ? `<button class="btn go" data-set="${NEXT[o.status]}" data-id="${o.id}">${NEXT_LABEL[o.status]}</button>` : ""}
     <div class="mini">
       <a href="${wa}" target="_blank" rel="noopener">WhatsApp</a>
@@ -270,7 +285,7 @@ function renderFinished() {
     .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
   $("finished").innerHTML = `<div class="frow h"><span>Pedido</span><span>Hora</span><span>Cliente</span><span>Pagamento</span><span>Total</span><span>Situação</span></div>`
     + (list.length ? list.map((o) => `<div class="frow"><b>#${o.id}</b><span>${hhmm(o.createdAt)}</span><span>${esc(o.customer.name)} · ${esc(o.customer.bairro)}</span>
-      <span class="muted">${esc(paymentText(o.payment))}${o.collected ? `<br><span class="got">${collectedText(o)}</span>` : ""}</span><b>${brl(o.total)}</b>
+      <span class="muted">${esc(paymentText(o.payment))}${o.collected ? `<br><span class="got">${collectedText(o)}</span>` : ""}${o.changeCredit > 0 ? `<br><span class="got">💰 ${brl(o.changeCredit)} virou crédito</span>` : ""}${o.creditUsed > 0 ? `<br><span class="got">💰 crédito usado −${brl(o.creditUsed)}</span>` : ""}</span><b>${brl(o.total)}</b>
       <span><span class="tag ${o.status === "entregue" ? "ok" : "bad"}">${STATUS_LABEL[o.status]}</span> ${o.pix?.status === "pago" ? '<span class="tag ok">Pix ✓</span>' : ""}</span></div>`).join("")
       : `<div class="frow"><span class="muted" style="grid-column:1/-1;text-align:center;padding:16px">Nenhum pedido finalizado hoje ainda.</span></div>`);
 }
@@ -308,7 +323,7 @@ function printOrder(o) {
     <div class="big">${esc(c.name)}</div><div>${esc(c.phone)}</div>
     <div>${esc(c.street)}, ${esc(c.number)}${c.complement ? ` (${esc(c.complement)})` : ""}</div><div><b>${esc(c.bairro)}</b></div>${c.reference ? `<div>Ref.: ${esc(c.reference)}</div>` : ""}${c.location ? `<div>Localização: ${c.location.lat}, ${c.location.lng}</div>` : ""}<hr>
     ${o.items.map((i) => `<div class="r"><span>${i.qty}x ${esc(i.name)}</span><span>${brl(i.total)}</span></div>`).join("")}<hr>
-    <div class="r"><span>Entrega</span><span>${o.promo ? "grátis (1º pedido)" : brl(o.fee)}</span></div><div class="r big"><span>Total</span><span>${brl(o.total)}</span></div>
+    <div class="r"><span>Entrega</span><span>${o.promo ? "grátis (1º pedido)" : brl(o.fee)}</span></div>${o.creditUsed > 0 ? `<div class="r"><span>Crédito do troco</span><span>−${brl(o.creditUsed)}</span></div>` : ""}<div class="r big"><span>Total</span><span>${brl(o.total)}</span></div>
     <div>${esc(paymentText(o.payment))}${o.pix?.status === "pago" ? " · PAGO" : ""}</div>${o.notes ? `<hr><div>Obs.: ${esc(o.notes)}</div>` : ""}`;
   window.print();
 }
@@ -316,11 +331,14 @@ function printOrder(o) {
 async function setStatus(btn, id, status) {
   btn.disabled = true;
   try {
-    const { order } = await api("/api/orders", { method: "PATCH", body: JSON.stringify({ id, status }) });
+    // Entregando pedido em dinheiro com troco: manda se o cliente deixou o troco de crédito.
+    const o0 = orders.find((x) => x.id === id);
+    const credit = status === "entregue" && o0 && changeSelect(o0) && (chgChoice[id] || chgDefault(o0)) === "credito" ? o0.payment.change : 0;
+    const { order } = await api("/api/orders", { method: "PATCH", body: JSON.stringify({ id, status, ...(credit > 0 ? { changeCredit: credit } : {}) }) });
     orders = orders.map((o) => (o.id === order.id ? order : o));
     if (status !== "cancelado" && status !== "entregue" && window.matchMedia("(max-width:1023px)").matches) mobileCol = status;
     renderOrders();
-    toast(status === "cancelado" ? `Pedido #${id} cancelado` : `#${id}: ${STATUS_LABEL[status]}`);
+    toast(status === "cancelado" ? `Pedido #${id} cancelado` : credit > 0 ? `#${id}: entregue · ${brl(credit)} ficou de crédito do cliente 💰` : `#${id}: ${STATUS_LABEL[status]}`);
   } catch (error) { toast(error.message, true); btn.disabled = false; }
 }
 
@@ -363,6 +381,8 @@ document.addEventListener("click", async (e) => {
 });
 
 document.addEventListener("change", async (e) => {
+  const chg = e.target.closest("[data-chg]");
+  if (chg) { chgChoice[Number(chg.dataset.chg)] = chg.value; chg.closest(".chg")?.classList.toggle("set", chg.value === "credito"); return; }
   const sel = e.target.closest("[data-driver]");
   if (!sel) return;
   const id = Number(sel.dataset.driver);

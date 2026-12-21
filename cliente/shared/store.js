@@ -8,6 +8,8 @@ export const PAYMENTS = ["pix_online", "pix", "dinheiro", "cartao"];
 // Promoção "frete grátis no 1º pedido": o cliente aceita no app (promo = PROMO_FIRST) e o servidor confere.
 export const PROMO_FIRST = "primeiro-frete";
 export const PROMO_FIRST_LABEL = "1º pedido: frete grátis";
+// Troco que o cliente deixa como crédito no app (vira desconto na próxima compra).
+export const CREDIT_MAX_CHANGE = 50;
 // Chave para reconhecer o mesmo WhatsApp: DDD + últimos 8 dígitos (ignora o 55 e o 9 extra).
 export function phoneKey(value) {
   let d = String(value || "").replace(/\D/g, "");
@@ -186,6 +188,7 @@ export function collectInfo(order) {
   const p = order?.payment || {};
   const total = Number(order?.total || 0);
   const pixPaid = order?.pix?.status === "pago";
+  if (p.method === "credito") return { kind: "pago", amount: 0, text: "JÁ PAGO com o crédito do cliente ✓" };
   if (p.method === "pix_online" || pixPaid) {
     return pixPaid
       ? { kind: "pago", amount: 0, text: "JÁ PAGO no Pix ✓" }
@@ -195,10 +198,14 @@ export function collectInfo(order) {
   if (p.method === "cartao") return { kind: "cartao", amount: total, text: `Cobrar ${brl(total)} no cartão` };
   if (p.method === "dinheiro") {
     if (!p.changeFor) return { kind: "dinheiro", amount: total, text: `Cobrar ${brl(total)} em dinheiro · sem troco` };
+    const base = { kind: "dinheiro", amount: total, change: Number(p.change) || 0, changeVia: p.changeVia || "dinheiro" };
     if (p.changeVia === "pix") {
-      return { kind: "dinheiro", amount: total, text: `Cobrar ${brl(total)} em dinheiro · troco ${brl(p.change)} no Pix para ${p.changeKey}` };
+      return { ...base, text: `Cobrar ${brl(total)} em dinheiro · troco ${brl(p.change)} no Pix para ${p.changeKey}` };
     }
-    return { kind: "dinheiro", amount: total, text: `Cobrar ${brl(total)} em dinheiro · levar troco de ${brl(p.change)}` };
+    if (p.changeVia === "credito") {
+      return { ...base, text: `Cobrar ${brl(total)} em dinheiro · cliente quer o troco de ${brl(p.change)} como crédito no app` };
+    }
+    return { ...base, text: `Cobrar ${brl(total)} em dinheiro · levar troco de ${brl(p.change)}` };
   }
   return { kind: "outro", amount: total, text: `Cobrar ${brl(total)}` };
 }
@@ -284,7 +291,8 @@ export function mapsUrl(c) {
 }
 
 // firstOrder: o chamador (servidor) já conferiu que esse WhatsApp ainda não fez nenhum pedido.
-export function buildOrder(settings, input, { pixOnline = false, firstOrder = false } = {}) {
+// credit: saldo de crédito do troco desse WhatsApp (o servidor consulta; o app só mostra). Vale a menos que body.useCredit === false.
+export function buildOrder(settings, input, { pixOnline = false, firstOrder = false, credit = 0 } = {}) {
   const errors = [];
   const body = input && typeof input === "object" ? input : {};
   const c = body.customer && typeof body.customer === "object" ? body.customer : {};
@@ -343,9 +351,13 @@ export function buildOrder(settings, input, { pixOnline = false, firstOrder = fa
   }
 
   const p = body.payment && typeof body.payment === "object" ? body.payment : {};
-  const total = money(subtotal + (fee || 0));
-  const opts = paymentOptions(settings, total, pixOnline);
-  let method = PAYMENTS.includes(p.method) ? p.method : null;
+  // Os mínimos e as formas de pagamento seguem o valor cheio; o crédito só abate no final.
+  const gross = money(subtotal + (fee || 0));
+  const creditUsed = body.useCredit === false ? 0 : money(Math.min(Math.max(Number(credit) || 0, 0), gross), 0);
+  const total = money(gross - creditUsed);
+  const covered = gross > 0 && total === 0; // o crédito paga tudo
+  const opts = paymentOptions(settings, gross, pixOnline);
+  let method = covered ? "credito" : PAYMENTS.includes(p.method) ? p.method : null;
   if (!method) errors.push("Escolha a forma de pagamento.");
   if (method === "pix_online" && !opts.online) {
     errors.push(pixOnline
@@ -357,11 +369,14 @@ export function buildOrder(settings, input, { pixOnline = false, firstOrder = fa
   }
   const needsChange = method === "dinheiro" && p.needsChange === true;
   const changeFor = needsChange ? money(p.changeFor, 0) : 0;
-  const changeVia = needsChange && p.changeVia === "pix" ? "pix" : "dinheiro";
+  const changeVia = needsChange && ["pix", "credito"].includes(p.changeVia) ? p.changeVia : "dinheiro";
   const changeKey = changeVia === "pix" && needsChange ? (text(p.changeKey, 80) || customer.phone) : "";
   if (method === "dinheiro" && p.needsChange === undefined) errors.push("Diga se vai precisar de troco.");
   if (needsChange && !changeFor) errors.push("Diga para quanto é o troco.");
   if (needsChange && changeFor && changeFor <= total) errors.push("O troco precisa ser para um valor maior que o total.");
+  if (needsChange && changeVia === "credito" && changeFor > total && money(changeFor - total) > CREDIT_MAX_CHANGE) {
+    errors.push(`O troco que fica de crédito pode ser de até ${brl(CREDIT_MAX_CHANGE)}. Peça o troco em dinheiro ou no Pix.`);
+  }
 
   return {
     errors,
@@ -370,6 +385,7 @@ export function buildOrder(settings, input, { pixOnline = false, firstOrder = fa
       items,
       subtotal,
       fee: fee || 0,
+      creditUsed,
       total,
       payment: { method, changeFor, change: changeFor ? money(changeFor - total) : 0, changeVia: needsChange ? changeVia : null, changeKey },
       notes: text(body.notes, 300),
@@ -379,13 +395,13 @@ export function buildOrder(settings, input, { pixOnline = false, firstOrder = fa
 }
 
 export const brl = (n) => `R$ ${Number(n || 0).toFixed(2).replace(".", ",")}`;
-export const PAY_LABEL = { pix_online: "Pix pelo site", pix: "Pix na entrega", dinheiro: "Dinheiro", cartao: "Cartão na maquininha" };
+export const PAY_LABEL = { pix_online: "Pix pelo site", pix: "Pix na entrega", dinheiro: "Dinheiro", cartao: "Cartão na maquininha", credito: "Crédito do app" };
 
 export function paymentText(payment) {
   const base = PAY_LABEL[payment?.method] || "-";
   if (payment?.method !== "dinheiro") return base;
   if (!payment.changeFor) return `${base} (sem troco)`;
-  return `${base} · troco p/ ${brl(payment.changeFor)} = ${brl(payment.change)} ${payment.changeVia === "pix" ? `no Pix (${payment.changeKey})` : "em dinheiro"}`;
+  return `${base} · troco p/ ${brl(payment.changeFor)} = ${brl(payment.change)} ${payment.changeVia === "pix" ? `no Pix (${payment.changeKey})` : payment.changeVia === "credito" ? "guardado como crédito no app" : "em dinheiro"}`;
 }
 
 export function whatsappText(order, number) {
@@ -397,6 +413,7 @@ export function whatsappText(order, number) {
     "",
     `Subtotal: ${brl(order.subtotal)}`,
     `Entrega: ${order.promo ? "grátis (1º pedido)" : brl(order.fee)}`,
+    order.creditUsed ? `Crédito do troco: -${brl(order.creditUsed)}` : "",
     `*Total: ${brl(order.total)}*`,
     `Pagamento: ${paymentText(order.payment)}`,
     "",

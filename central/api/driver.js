@@ -7,6 +7,7 @@ import { publicRow, setStatus } from "../server/orders.js";
 import { attachPix, refreshPix } from "../server/pix.js";
 import { asaasEnabled } from "../server/asaas.js";
 import { loadSettings } from "../server/settings.js";
+import { addChangeCredit, checkChangeCredit } from "../server/credits.js";
 import { clearDriverLocation, cleanDriverLocation, saveDriverLocation } from "../server/locations.js";
 
 const ACTIVE = ["confirmado", "preparando", "saiu"];
@@ -118,7 +119,7 @@ async function act(req, res, sql) {
     const info = collectInfo(row);
     let collected;
     if (info.kind === "pago") {
-      collected = { method: row.payment?.method === "pix_online" ? "pix_online" : "pix_qr", amount: Number(row.total), note: "", at: new Date().toISOString(), by: driver.id };
+      collected = { method: row.payment?.method === "credito" ? "credito" : row.payment?.method === "pix_online" ? "pix_online" : "pix_qr", amount: Number(row.total), note: "", at: new Date().toISOString(), by: driver.id };
     } else {
       const c = body.collected && typeof body.collected === "object" ? body.collected : {};
       const method = COLLECT_METHODS.includes(c.method) ? c.method : null;
@@ -126,6 +127,12 @@ async function act(req, res, sql) {
       if (!method) throw httpError(422, "Diga como o cliente pagou.");
       if (!Number.isFinite(amount) || amount <= 0 || amount > 10000) throw httpError(422, "Diga quanto recebeu.");
       collected = { method, amount, note: String(c.note || "").slice(0, 200), at: new Date().toISOString(), by: driver.id };
+    }
+    // Troco que o cliente deixou de crédito no app (só dinheiro; lançado uma vez por pedido).
+    if (Number(body.changeCredit) > 0) {
+      if (collected.method !== "dinheiro") throw httpError(422, "Troco de crédito só vale quando o cliente pagou em dinheiro.");
+      const given = Math.round((collected.amount - Number(row.total)) * 100) / 100;
+      await addChangeCredit(sql, row, checkChangeCredit(row, body.changeCredit, given));
     }
     const updated = await setStatus(sql, id, "entregue", ", collected=$3::jsonb", [JSON.stringify(collected)]);
     return res.status(200).json({ order: forDriver(updated) });

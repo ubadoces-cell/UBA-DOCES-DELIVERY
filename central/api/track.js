@@ -12,7 +12,7 @@ export default async function handler(req, res) {
     if (!id || !token) throw httpError(400, "Pedido inválido.");
     const sql = database();
     await ensureSchema(sql);
-    const rows = await sql.query(`SELECT id, token, status, items, subtotal, fee, total, payment, history, pix, created_at
+    const rows = await sql.query(`SELECT id, token, status, items, subtotal, fee, total, credit_used, change_credit, payment, history, pix, created_at
       FROM delivery_orders WHERE id=$1`, [id]);
     let row = rows[0];
     const a = Buffer.from(token); const b = Buffer.from(row?.token || "");
@@ -22,7 +22,7 @@ export default async function handler(req, res) {
     return res.status(200).json({
       pix,
       id: row.id, status: row.status, items: row.items, subtotal: Number(row.subtotal), fee: Number(row.fee),
-      total: Number(row.total), payment: row.payment, history: row.history, createdAt: row.created_at,
+      total: Number(row.total), creditUsed: Number(row.credit_used) || 0, changeCredit: Number(row.change_credit) || 0, payment: row.payment, history: row.history, createdAt: row.created_at,
     });
   } catch (error) {
     return fail(res, error, "Não foi possível consultar o pedido.");

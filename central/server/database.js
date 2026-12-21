@@ -44,8 +44,23 @@ export function ensureSchema(sql) {
       await sql.query(`ALTER TABLE delivery_orders ADD COLUMN IF NOT EXISTS driver_id TEXT`, []);
       await sql.query(`ALTER TABLE delivery_orders ADD COLUMN IF NOT EXISTS collected JSONB`, []);
       await sql.query(`ALTER TABLE delivery_orders ADD COLUMN IF NOT EXISTS promo TEXT NOT NULL DEFAULT ''`, []);
+      await sql.query(`ALTER TABLE delivery_orders ADD COLUMN IF NOT EXISTS credit_used NUMERIC(10,2) NOT NULL DEFAULT 0`, []);
+      await sql.query(`ALTER TABLE delivery_orders ADD COLUMN IF NOT EXISTS change_credit NUMERIC(10,2) NOT NULL DEFAULT 0`, []);
       await sql.query(`CREATE INDEX IF NOT EXISTS delivery_orders_pix_idx ON delivery_orders((pix->>'qrId'))`, []);
       await sql.query(`CREATE INDEX IF NOT EXISTS delivery_orders_created_idx ON delivery_orders(created_at DESC)`, []);
+      // Crédito do troco por cliente (chave = DDD + últimos 8 dígitos do WhatsApp). Saldo = soma de amount.
+      await sql.query(`CREATE TABLE IF NOT EXISTS delivery_credits_ledger (
+        id SERIAL PRIMARY KEY,
+        phone_key TEXT NOT NULL,
+        amount NUMERIC(10,2) NOT NULL,
+        order_id INTEGER,
+        kind TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`, []);
+      await sql.query(`CREATE INDEX IF NOT EXISTS delivery_credits_phone_idx ON delivery_credits_ledger(phone_key)`, []);
+      // Cada pedido gera no máximo um lançamento de cada tipo (troco, uso, ajuste): é isso que torna tudo idempotente.
+      await sql.query(`CREATE UNIQUE INDEX IF NOT EXISTS delivery_credits_order_kind_idx ON delivery_credits_ledger(order_id, kind) WHERE order_id IS NOT NULL`, []);
       // Última posição de cada entregador (app aberto), para o mapa da Central.
       await sql.query(`CREATE TABLE IF NOT EXISTS delivery_driver_locations (
         driver_id TEXT PRIMARY KEY,

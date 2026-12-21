@@ -1,6 +1,6 @@
 import {
-  DAY_NAMES, DEFAULT_SETTINGS, bairroMin, brl, buildOrder, cleanLocation, feeFor, findBairro, mapsUrl, normalizeSettings, paymentOptions, paymentText, phoneKey, storeStatus, whatsappText, PROMO_FIRST,
-} from "/shared/store.js?v=10";
+  DAY_NAMES, DEFAULT_SETTINGS, bairroMin, brl, buildOrder, cleanLocation, feeFor, findBairro, mapsUrl, normalizeSettings, paymentOptions, paymentText, phoneKey, storeStatus, whatsappText, PROMO_FIRST, CREDIT_MAX_CHANGE,
+} from "/shared/store.js?v=11";
 
 // ---------- utilidades ----------
 const $ = (id) => document.getElementById(id);
@@ -67,10 +67,39 @@ async function checkEligibility(force = false) {
     if (!r.ok) return null;
     const d = await r.json();
     promo.elig = { key, ok: Boolean(d.eligible), at: Date.now() }; savePromo();
+    if (d.credit !== undefined) setCredit(digits, d.credit);
     renderPromoChip(); if (!$("flow").hidden) renderFlow();
     return promo.elig.ok;
   } catch { return null; }
 }
+// ---------- crédito do troco ----------
+// Saldo deste WhatsApp (o servidor é quem manda; aqui só mostramos e descontamos na conta).
+let credit = { key: "", value: 0 };
+let useCredit = true;
+let creditTimer = null;
+const creditAvail = () => { const k = formKey(); return online && k && credit.key === k ? credit.value : 0; };
+const creditNow = () => (useCredit ? Math.min(creditAvail(), grossTotal()) : 0);
+function setCredit(digits, value) {
+  const key = phoneKey(digits); if (!key) return;
+  credit = { key, value: Math.max(0, Math.round(Number(value) * 100) / 100 || 0) };
+  renderCredit(); if (!$("flow").hidden) renderFlow();
+}
+async function refreshCredit() {
+  const digits = $("f-phone").value.replace(/\D/g, "");
+  if (!online || !phoneKey(digits)) { credit = { key: "", value: 0 }; renderCredit(); return; }
+  try {
+    const r = await fetch(`/api/orders?primeiro=${digits}`, { cache: "no-store" });
+    if (!r.ok) return;
+    setCredit(digits, (await r.json()).credit);
+  } catch { /* sem sinal: segue sem mostrar crédito */ }
+}
+function renderCredit() {
+  const v = creditAvail();
+  $("creditPill").hidden = v <= 0; $("creditPillText").textContent = `💰 Crédito de ${brl(v)}`;
+  $("profCredit").hidden = v <= 0; $("profCreditText").textContent = `Você tem ${brl(v)} de crédito 💰`;
+}
+$("useCredit").addEventListener("change", () => { useCredit = $("useCredit").checked; showErr(""); renderFlow(); });
+
 function renderPromoChip() { $("promoPill").hidden = !(promoAvailable() && eligOk()); }
 function openPromo() {
   $("promo").hidden = false; document.body.classList.add("lock");
@@ -101,6 +130,7 @@ $("promo").addEventListener("dblclick", (e) => { if (e.target === $("promo")) re
 $("f-phone").addEventListener("input", () => {
   renderPromoChip(); if (!$("flow").hidden) renderFlow();
   clearTimeout(eligTimer); eligTimer = setTimeout(() => checkEligibility(), 500);
+  clearTimeout(creditTimer); creditTimer = setTimeout(refreshCredit, 600);
 });
 
 // ---------- início ----------
@@ -117,7 +147,7 @@ async function boot() {
   save(CART_KEY, cart); save(NOTES_KEY, notes);
   renderStore(); renderCats(); renderFeat(); renderMenu(); fillBairros(); fillMe(); renderProfile(); renderBag(); renderOrders();
   observeGroups();
-  renderPromoChip(); checkEligibility(); maybePromo();
+  renderPromoChip(); checkEligibility(); refreshCredit(); maybePromo();
   refreshOrders();
   setInterval(refreshOrders, 30000);
 }
@@ -240,7 +270,10 @@ function minShort() {
 }
 // Taxa de verdade para o cliente: o frete grátis do 1º pedido zera a taxa do bairro.
 function feeNow() { const f = currentFee(); return f !== null && f > 0 && promoActive() ? 0 : f; }
-function cartTotal() { return Math.round((subtotal() + (feeNow() || 0)) * 100) / 100; }
+// grossTotal = itens + entrega; cartTotal = o que sobra depois do crédito do troco.
+function grossTotal() { return Math.round((subtotal() + (feeNow() || 0)) * 100) / 100; }
+function cartTotal() { return Math.round((grossTotal() - creditNow()) * 100) / 100; }
+const creditLine = () => (creditNow() > 0 ? `<div class="credit-line"><span>Crédito do troco 💰</span><span>−${brl(creditNow())}</span></div>` : "");
 // Célula da taxa nos totais: taxa riscada + "Grátis (1º pedido)" quando a promoção vale.
 function feeCell(fee) {
   if (fee === null) return "—";
@@ -518,11 +551,11 @@ function renderTotals() {
     const min = known ? minFor() : 0;
     $("totals").innerHTML = `<div><span>Subtotal</span><span>${brl(subtotal())}</span></div>
       ${count() ? `<div class="hint"><span>${known ? `Entrega para ${esc(bairroValue())}` : "Taxa de entrega"}</span><span>${known ? feeCell(fee) : promoActive() ? '<span class="free">Grátis (1º pedido)</span>' : "no próximo passo"}</span></div>` : ""}
-      ${count() && min ? `<div class="hint"><span>Pedido mínimo no bairro</span><span>${brl(min)}</span></div>` : ""}`;
+      ${count() && min ? `<div class="hint"><span>Pedido mínimo no bairro</span><span>${brl(min)}</span></div>` : ""}${known ? creditLine() : ""}`;
     return;
   }
   $("totals").innerHTML = `<div><span>Subtotal</span><span>${brl(subtotal())}</span></div>
-    <div><span>Entrega</span><span>${feeCell(fee)}</span></div>
+    <div><span>Entrega</span><span>${feeCell(fee)}</span></div>${creditLine()}
     <div class="t"><span>Total</span><span>${brl(cartTotal())}</span></div>`;
 }
 
@@ -551,9 +584,10 @@ function validateEntrega() {
 }
 function validatePagamento() {
   const method = document.querySelector('input[name="method"]:checked')?.value;
-  if (!method) return ["Escolha como vai pagar."];
+  const covered = grossTotal() > 0 && cartTotal() === 0;
+  if (!method && !covered) return ["Escolha como vai pagar."];
   if (method === "dinheiro" && !document.querySelector('input[name="needsChange"]:checked')) return ["Precisa de troco? Marque sim ou não."];
-  const { errors } = buildOrder(settings, readForm(), { pixOnline, firstOrder: promoActive() });
+  const { errors } = buildOrder(settings, readForm(), { pixOnline, firstOrder: promoActive(), credit: creditAvail() });
   if (errors.length) return [errors[0], /troco/i.test(errors[0]) && $("changeMore").hidden === false ? "f-change" : null];
   return null;
 }
@@ -701,6 +735,7 @@ function renderProfile() {
   $("profPhone").textContent = me.phone || "Seus dados ficam salvos só neste aparelho.";
   $("profAddr").textContent = me.street ? `${me.street}, ${me.number} · ${me.bairro}` : "Ainda não preenchido";
   $("addrChipText").textContent = me.street ? `${me.street}, ${me.number}` : "Informe seu endereço";
+  renderCredit();
 }
 
 // ---------- pagamento ----------
@@ -713,7 +748,11 @@ $("form").addEventListener("submit", (e) => { e.preventDefault(); $("next").clic
 
 function syncPayment() {
   const total = cartTotal();
-  const opts = paymentOptions(settings, total, pixOnline);
+  const covered = grossTotal() > 0 && total === 0;
+  const opts = paymentOptions(settings, grossTotal(), pixOnline);
+  $("creditUse").hidden = creditAvail() <= 0;
+  $("creditUseSub").textContent = useCredit ? `${brl(creditNow())} de desconto neste pedido (você tem ${brl(creditAvail())})` : `Desligado: ${brl(creditAvail())} ficam guardados para depois`;
+  $("payCovered").hidden = !covered; $("payBox").hidden = covered; $("payHead").hidden = covered;
   $("optPixOnline").hidden = !opts.online;
   document.querySelectorAll(".pay .offline").forEach((l) => { l.hidden = opts.onlyOnline; });
   const checked = document.querySelector('input[name="method"]:checked');
@@ -726,7 +765,7 @@ function syncPayment() {
   const method = document.querySelector('input[name="method"]:checked')?.value;
   const needs = document.querySelector('input[name="needsChange"]:checked')?.value === "sim";
   const via = document.querySelector('input[name="changeVia"]:checked')?.value;
-  $("changeBox").hidden = method !== "dinheiro";
+  $("changeBox").hidden = method !== "dinheiro" || covered;
   $("changeMore").hidden = !needs;
   $("changeKeyBox").hidden = via !== "pix";
   const info = $("changeInfo");
@@ -734,6 +773,8 @@ function syncPayment() {
   info.classList.remove("bad");
   if (!forValue) info.textContent = "";
   else if (forValue <= total) { info.textContent = `Precisa ser mais que o total (${brl(total)}).`; info.classList.add("bad"); }
+  else if (via === "credito" && forValue - total > CREDIT_MAX_CHANGE + 0.001) { info.textContent = `Crédito de troco vai até ${brl(CREDIT_MAX_CHANGE)}. Escolha outra forma de receber.`; info.classList.add("bad"); }
+  else if (via === "credito") info.textContent = `${brl(forValue - total)} fica de crédito para a sua próxima compra 💰`;
   else info.textContent = `Seu troco: ${brl(forValue - total)} ${via === "pix" ? "no seu Pix" : "em dinheiro"}`;
 }
 
@@ -747,6 +788,7 @@ function readForm() {
     },
     items: Object.entries(cart).map(([id, qty]) => ({ id, qty })),
     ...(promoActive() ? { promo: PROMO_FIRST } : {}),
+    ...(useCredit ? {} : { useCredit: false }),
     payment: {
       method: f.get("method"),
       needsChange: f.get("needsChange") === "sim" ? true : f.get("needsChange") === "nao" ? false : undefined,
@@ -769,7 +811,7 @@ async function submit() {
   // Confere de novo com o servidor se este WhatsApp ainda tem o frete grátis, antes de mostrar o total final.
   if (promo.accepted) { await checkEligibility(true); if (!$("flow").hidden) renderFlow(); }
   const input = readForm();
-  const check = buildOrder(settings, input, { pixOnline, firstOrder: promoActive() });
+  const check = buildOrder(settings, input, { pixOnline, firstOrder: promoActive(), credit: creditAvail() });
   if (check.errors.length) { showErr(check.errors[0]); return; }
   saveMe(true); renderProfile();
   const btn = $("next");
@@ -784,6 +826,8 @@ async function submit() {
     history = [entry, ...history.filter((h) => h.id !== entry.id)].slice(0, 20);
     save(HIST_KEY, history); save(LAST_KEY, entry);
     if (data.order?.promo) { promo.used = true; savePromo(); }
+    if (data.order?.creditUsed) setCredit(input.customer.phone, Math.max(0, creditAvail() - data.order.creditUsed));
+    refreshCredit();
     renderPromoChip();
     const bought = Object.keys(cart);
     cart = {}; notes = {}; save(CART_KEY, cart); save(NOTES_KEY, notes);
@@ -839,6 +883,7 @@ function showDone(entry, fresh) {
   const o = entry.order;
   $("doneTotals").innerHTML = o.items.map((i) => `<div><span>${i.qty}× ${esc(i.name)}</span><span>${brl(i.total)}</span></div>`).join("")
     + `<div><span>Entrega</span><span>${o.promo ? '<span class="free">Grátis (1º pedido) 🎁</span>' : o.fee ? brl(o.fee) : "grátis"}</span></div>`
+    + (o.creditUsed ? `<div class="credit-line"><span>Crédito do troco 💰</span><span>−${brl(o.creditUsed)}</span></div>` : "")
     + `<div class="t"><span>Total</span><span>${brl(o.total)}</span></div>`
     + `<div class="pm"><span>${esc(paymentText(o.payment))}</span></div>`;
   $("doneWa").hidden = !settings.whatsapp;
@@ -851,6 +896,11 @@ function showDone(entry, fresh) {
     if (!d || tracking !== entry) return;
     renderTimeline(d.status);
     renderPix(d.status === "cancelado" ? null : d.pix);
+    if (d.changeCredit > 0 && !entry.creditSeen) {
+      entry.creditSeen = true; save(HIST_KEY, history);
+      toast(`${brl(d.changeCredit)} ficou de crédito para o seu próximo pedido 💰`); refreshCredit();
+    }
+    if (d.status === "cancelado" && entry.order?.creditUsed) refreshCredit();
     if (FINAL.has(d.status)) clearInterval(poll);
   };
   tick(); poll = setInterval(tick, entry.pix && entry.pix.status !== "pago" ? 5000 : 15000);

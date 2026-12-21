@@ -150,3 +150,14 @@ input,textarea,select,[contenteditable]{-webkit-user-select:text;user-select:tex
 .geo.denied button{margin-left:20px}
 
 .promo-tag{margin-top:10px;padding:6px 10px;border-radius:10px;background:rgba(123,224,168,.14);color:var(--ok,#14a06a);font-size:13px;font-weight:800}
+
+/* troco: devolver ou deixar de crédito */
+.troco{grid-template-columns:minmax(0,1fr);min-width:0;padding:14px;border-radius:18px;background:rgba(123,224,168,.08);border:1px solid rgba(123,224,168,.4);display:grid;gap:12px}
+.troco[hidden]{display:none}
+.tr-h{display:flex;justify-content:space-between;align-items:baseline;font-weight:800;color:var(--soft);font-size:15px;text-transform:uppercase;letter-spacing:1px}
+.tr-h b{font-size:30px;letter-spacing:0;color:var(--text);text-transform:none}
+.tr-pick{margin:0;padding:9px 12px;border-radius:12px;background:var(--tint2);font-weight:700;font-size:14px;line-height:1.35;color:var(--accent)}
+.tr-opts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tr-opts button{min-height:64px;padding:8px 10px;border-radius:14px;border:1.5px solid var(--line2);background:var(--card);font-weight:800;font-size:14.5px;line-height:1.25}
+.tr-opts button.on{border-color:var(--ok);background:rgba(123,224,168,.16);color:var(--ok)}
+.troco .money input{font-size:24px}
