@@ -1,7 +1,7 @@
 // Service worker do UBA Entregador: abre rápido e funciona como app instalado.
 // Entregas (/api) SEMPRE vêm da internet: nunca ficam guardadas aqui.
-const CACHE = "uba-entregador-v10";
-const SHELL = ["/", "/style.css?v=7", "/app.js?v=10", "/manifest.webmanifest?v=1", "/assets/img/logo.png", "/assets/img/icon-192.png"];
+const CACHE = "uba-entregador-v11";
+const SHELL = ["/", "/style.css?v=8", "/app.js?v=11", "/manifest.webmanifest?v=1", "/assets/img/logo.png", "/assets/img/icon-192.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

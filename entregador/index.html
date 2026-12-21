@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css?v=7">
+  <link rel="stylesheet" href="/style.css?v=8">
 </head>
 <body>
   <div class="app">
@@ -47,6 +47,16 @@
         </div>
       </header>
       <div class="geo asking" id="geoBar" role="status" aria-live="polite"></div>
+      <!-- Localização obrigatória: sem ela o app não deixa trabalhar -->
+      <section class="geo-gate hidden" id="geoGate" role="dialog" aria-modal="true" aria-labelledby="geoGateT">
+        <div class="geo-gate-in">
+          <div class="geo-gate-ic">📍</div>
+          <h2 id="geoGateT">Ative sua localização</h2>
+          <p id="geoGateTxt">A Central precisa saber onde você está para acompanhar as entregas. Sem a localização, o app não funciona.</p>
+          <small id="geoGateHelp" class="hidden"></small>
+          <button type="button" class="btn-geo" id="geoGateBtn">Permitir localização</button>
+        </div>
+      </section>
       <div class="sound hidden" id="soundBar"><span>🔔 Ative o som para ouvir entrega nova</span><button id="soundOn">Ativar</button></div>
       <nav class="tabs" role="tablist">
         <button role="tab" data-tab="mine" class="on" aria-selected="true">Minhas <em id="cMine">0</em></button>
@@ -144,7 +154,7 @@
       <section class="cfg-card">
         <div class="cfg-row">
           <div class="cfg-txt"><b>Localização para a Central</b><small id="cfgGeoSub">…</small></div>
-          <button class="switch" type="button" role="switch" id="cfgGeo" aria-checked="false" aria-label="Localização para a Central"><i></i></button>
+          <span class="geo-pill" id="cfgGeo">Obrigatória</span>
         </div>
       </section>
 
@@ -161,6 +171,6 @@
   </div>
 
   <div class="toast hidden" id="toast" role="status"></div>
-  <script type="module" src="/app.js?v=10"></script>
+  <script type="module" src="/app.js?v=11"></script>
 </body>
 </html>

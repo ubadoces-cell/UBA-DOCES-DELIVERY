@@ -5,7 +5,7 @@ const brl = (n) => `R$ ${Number(n || 0).toFixed(2).replace(".", ",")}`;
 const KEY = "uba-entregador";
 const SOUND_KEY = "uba-entregador-som";
 const GEO_KEY = "uba-entregador-local";
-const APP_VERSION = "v10";
+const APP_VERSION = "v11";
 const CREDIT_MAX = 50; // troco máximo que pode virar crédito
 const STAGE = { aguardando: "⏳ Aguardando pagamento do cliente", cliente_pagou: "✅ Cliente diz que pagou", nao_pagou: "⚠️ Cliente não pagou · voltando" };
 const STATUS = { confirmado: "Confirmado", preparando: "Separando", saiu: "Em rota" };
@@ -124,7 +124,8 @@ async function start() {
   $("home").classList.remove("hidden");
   $("meName").textContent = auth.driver?.name || "Entregador";
   syncSound();
-  if (geoWanted()) geoStart(); else geoShow("off");
+  localStorage.removeItem(GEO_KEY); // versões antigas deixavam desligar
+  geoStart();
   await refresh();
   clearInterval(timer);
   timer = setInterval(refresh, 15000);
@@ -564,16 +565,42 @@ function geoShow(state) {
   }
 }
 
-const geoWanted = () => localStorage.getItem(GEO_KEY) !== "0";
+// Localização é obrigatória (decisão do CHICABA): não existe desligar.
+const geoWanted = () => true;
+const GEO_HELP = IS_IOS
+  ? "No iPhone: Ajustes › Privacidade e Segurança › Serviços de Localização (ligado) › Safari ou UBA Entregador › “Durante o Uso” e “Localização Exata”. Depois toque em Tentar de novo."
+  : "No Android: toque no cadeado ao lado do endereço (ou segure o ícone do app › Informações) › Permissões › Localização › Permitir. Depois toque em Tentar de novo.";
+function geoGate(state) {
+  const g = $("geoGate"); if (!g) return;
+  if (state === "ok") { g.classList.add("hidden"); return; }
+  g.classList.remove("hidden");
+  const help = $("geoGateHelp");
+  if (state === "denied") {
+    $("geoGateTxt").textContent = "A localização está bloqueada no celular. A Central precisa ver onde você está para saber se o pedido foi entregue.";
+    help.textContent = GEO_HELP; help.classList.remove("hidden");
+    $("geoGateBtn").textContent = "Tentar de novo";
+  } else if (state === "unsupported") {
+    $("geoGateTxt").textContent = "Este celular/navegador não manda a localização. Abra o app no Chrome (Android) ou no Safari (iPhone).";
+    help.classList.add("hidden"); $("geoGateBtn").textContent = "Tentar de novo";
+  } else if (state === "asking") {
+    $("geoGateTxt").textContent = "Toque em Permitir quando o celular perguntar. Procurando o sinal do GPS…";
+    help.classList.add("hidden"); $("geoGateBtn").textContent = "Permitir localização";
+  } else {
+    $("geoGateTxt").textContent = "A Central precisa saber onde você está para acompanhar as entregas. Sem a localização, o app não funciona.";
+    help.classList.add("hidden"); $("geoGateBtn").textContent = "Permitir localização";
+  }
+}
+$("geoGateBtn").addEventListener("click", () => { geoStop(); geoStart(); });
 function geoStart() {
   if (geoWatch !== null) return;
-  if (!("geolocation" in navigator)) { geoShow("unsupported"); return; }
-  geoShow("asking");
+  if (!("geolocation" in navigator)) { geoShow("unsupported"); geoGate("unsupported"); return; }
+  geoShow("asking"); if (!geoLast) geoGate("asking");
   geoWatch = navigator.geolocation.watchPosition((p) => {
     geoLast = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy };
+    geoGate("ok");
     geoSend(false);
   }, (err) => {
-    if (err.code === 1) { geoStop(); geoShow("denied"); syncCfg(); }
+    if (err.code === 1) { geoStop(); geoShow("denied"); geoGate("denied"); syncCfg(); }
     else if (!geoLast) geoShow("weak");
   }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
   clearInterval(geoTimer);
@@ -698,10 +725,10 @@ function setSwitch(id, on) { $(id).setAttribute("aria-checked", String(on)); }
 function syncCfg() {
   syncInstall();
   const on = geoWatch !== null;
-  setSwitch("cfgGeo", on);
-  $("cfgGeoSub").textContent = !geoWanted() ? "Desligada: a Central não vê você no mapa."
-    : on ? (geoSent ? "Ligada: a Central vê onde você está." : "Ligando… procurando o sinal do GPS.")
-    : "Bloqueada pelo celular. Libere a localização para este app e toque para tentar de novo.";
+  $("cfgGeo").textContent = on && geoSent ? "Ligada ✓" : on ? "Ligando…" : "Bloqueada";
+  $("cfgGeo").classList.toggle("bad", !on);
+  $("cfgGeoSub").textContent = on ? (geoSent ? "Sempre ligada enquanto o app está aberto. A Central vê onde você está." : "Ligando… procurando o sinal do GPS.")
+    : "Bloqueada pelo celular. Libere a localização para este app (toque aqui para tentar de novo).";
   const snd = !soundOff && soundWanted && Boolean(audio);
   setSwitch("cfgSound", snd);
   $("cfgSoundSub").textContent = snd ? "Ligado: o celular apita quando chega entrega." : "Desligado: você não ouve o aviso de entrega nova.";
@@ -715,16 +742,7 @@ function closeCfg() { $("cfg").classList.add("hidden"); mgStop(); instShown = fa
 $("cfgOpen").addEventListener("click", openCfg);
 $("cfgClose").addEventListener("click", closeCfg);
 $("cfg").addEventListener("dblclick", (e) => { if (e.target === $("cfg")) closeCfg(); }); // fora: só dois cliques
-$("cfgGeo").addEventListener("click", () => {
-  if (geoWatch !== null) {
-    localStorage.setItem(GEO_KEY, "0"); geoStop(); geoShow("off");
-    api("PATCH", { action: "localDesligar" }).catch(() => {});
-    toast("Localização desligada. A Central não vê você.");
-  } else {
-    localStorage.removeItem(GEO_KEY); geoStart(); toast("Ligando a localização…");
-  }
-  syncCfg();
-});
+$("cfgGeo").addEventListener("click", () => { if (geoWatch === null) geoStart(); });
 $("cfgSound").addEventListener("click", () => {
   if (!soundOff && soundWanted && audio) {
     soundOff = true; localStorage.setItem(SOUND_KEY, "0");
