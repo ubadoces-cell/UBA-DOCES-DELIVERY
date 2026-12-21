@@ -1,3 +1,4 @@
+import { mountTabbar } from "/tabbar.js?v=1";
 import {
   DAY_NAMES, DEFAULT_SETTINGS, bairroMin, brl, buildOrder, cleanLocation, feeFor, findBairro, mapsUrl, normalizeSettings, paymentOptions, paymentText, phoneKey, storeStatus, whatsappText, PROMO_FIRST, CREDIT_MAX_CHANGE,
 } from "/shared/store.js?v=12";
@@ -44,6 +45,7 @@ let step = 1;
 let mode = "order"; // "order" = finalizar pedido · "profile" = editar meus dados
 let skippedEntrega = false;
 let view = "home";
+let tabbar = null; // barra de abas de vidro (montada logo antes de goView)
 const byId = (id) => settings.menu.find((m) => m.id === id);
 const itemName = (m) => `${m.cobertura} + ${m.recheio}`;
 
@@ -311,19 +313,19 @@ function renderBag() {
   const n = count();
   $("bagCount").textContent = n;
   $("bagTotal").textContent = brl(subtotal());
-  $("tabBadge").textContent = n; $("tabBadge").hidden = n === 0;
+  tabbar?.badge("bag", n ? String(n > 99 ? "99+" : n) : "");
   $("bagbar").hidden = n === 0 || view === "profile";
   $("app").classList.toggle("has-bag", !$("bagbar").hidden);
 }
 
 function bump() {
-  for (const el of [$("tabBadge"), $("bagCount")]) { el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump"); }
+  for (const el of [document.querySelector('.ubt-item[data-k="bag"] .ubt-badge'), $("bagCount")].filter(Boolean)) { el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump"); }
 }
 
 // alfajor "voando" até a sacola
 function flyFrom(img) {
   if (!img || reduced()) { bump(); return; }
-  const target = (!$("bagbar").hidden ? $("bagbar").querySelector(".bag-ico") : $("tabBag")).getBoundingClientRect();
+  const target = (!$("bagbar").hidden ? $("bagbar").querySelector(".bag-ico") : document.querySelector('.ubt-item[data-k="bag"]')).getBoundingClientRect();
   const r = img.getBoundingClientRect();
   const f = document.createElement("img");
   f.src = img.currentSrc || img.src; f.className = "fly"; f.alt = "";
@@ -473,13 +475,22 @@ $("bagbar").addEventListener("click", () => openFlow("order"));
 $("addrChip").addEventListener("click", () => openFlow("profile"));
 $("editProfile").addEventListener("click", () => openFlow("profile"));
 
+// Barra de abas "liquid glass" (igual à do Entregador/Central, sem subpastas): cada aba navega direto.
+tabbar = mountTabbar($("tabbarHost"), {
+  active: () => view,
+  tabs: [
+    { key: "home", label: "Início", icon: "home", run: () => goView("home") },
+    { key: "orders", label: "Pedidos", icon: "orders", run: () => goView("orders") },
+    { key: "bag", label: "Sacola", icon: "bag", run: () => openFlow("order") },
+    { key: "profile", label: "Perfil", icon: "profile", run: () => goView("profile") },
+  ],
+});
+renderBag();
+
 function goView(v) {
   view = v;
   document.querySelectorAll(".view").forEach((el) => { el.hidden = el.dataset.view !== v; });
-  document.querySelectorAll(".tab[data-go]").forEach((t) => {
-    const on = t.dataset.go === v; t.classList.toggle("on", on);
-    if (on) t.setAttribute("aria-current", "page"); else t.removeAttribute("aria-current");
-  });
+  tabbar?.refresh();
   window.scrollTo(0, 0);
   if (v === "orders") { renderOrders(); refreshOrders(); }
   if (v === "profile") renderProfile();
@@ -1005,7 +1016,7 @@ function renderOrders() {
       <div class="oc-acts"><button type="button" data-track="${h.id}">${FINAL.has(st) ? "Ver detalhes" : "Acompanhar"}</button><button type="button" class="rep" data-repeat="${h.id}">Repetir pedido</button></div></article>`;
   }).join("");
   const active = history.find((h) => !FINAL.has(h.status || "novo"));
-  $("ordersDot").hidden = !active;
+  tabbar?.badge("orders", "", Boolean(active));
   $("trackLast").hidden = !active;
   if (active) $("trackLastText").textContent = `Pedido #${active.id} · ${stageLabel(active)}`;
 }

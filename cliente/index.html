@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@1,500;1,600&family=Montserrat:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css?v=20">
+  <link rel="stylesheet" href="/style.css?v=21">
 </head>
 <body>
   <div class="app" id="app">
@@ -159,20 +159,7 @@
         <span class="bag-txt">Ver sacola</span>
         <span class="bag-total" id="bagTotal">R$ 0,00</span>
       </button>
-      <nav class="tabs" aria-label="Navegação">
-        <button type="button" class="tab on" data-go="home" aria-current="page">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11 12 4l8 7v8a1.5 1.5 0 0 1-1.5 1.5H15v-6H9v6H5.5A1.5 1.5 0 0 1 4 19Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>Início</span>
-        </button>
-        <button type="button" class="tab" data-go="orders">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3.5" width="14" height="17" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 8.5h6M9 12h6M9 15.5h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Pedidos</span><i class="tab-dot" id="ordersDot" hidden></i>
-        </button>
-        <button type="button" class="tab" id="tabBag" data-bag>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1.2 11.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Sacola</span><b class="tab-badge" id="tabBadge" hidden>0</b>
-        </button>
-        <button type="button" class="tab" data-go="profile">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Perfil</span>
-        </button>
-      </nav>
+      <div class="ubt-host" id="tabbarHost"></div>
     </div>
   </div>
 
@@ -477,6 +464,6 @@
   <button type="button" class="arrive-pill" id="arrivePill" hidden><span class="ap-moto" aria-hidden="true">🛵</span><span class="ap-txt"><b>Entregador chegou</b><small>toque para pagar</small></span><svg class="ap-clock" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path class="ap-hand" d="M12 12V6.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M12 12l3.4 2" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>
 
   <div class="toast-wrap" id="toasts" aria-live="polite"></div>
-  <script type="module" src="/app.js?v=21"></script>
+  <script type="module" src="/app.js?v=22"></script>
 </body>
 </html>
