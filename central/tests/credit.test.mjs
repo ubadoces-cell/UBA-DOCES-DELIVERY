@@ -62,6 +62,11 @@ const { data: login } = await call(driver, { method: "POST", body: { pin: "1234"
 const dr = (body) => call(driver, { method: "PATCH", token: login.token, body });
 const balance = async (phone) => (await call(orders, { query: { primeiro: phone } })).data.credit;
 const place = (phone, extra = {}) => call(orders, { method: "POST", body: { ...cash(), customer: { ...customer, phone }, ...extra } });
+// Chegada + recebimento confirmado (o fluxo novo antes de entregar). Devolve a resposta do "recebi".
+const receive = async (id, collected, changeCredit) => {
+  assert.equal((await dr({ id, action: "cheguei" })).code, 200);
+  return dr({ id, action: "recebi", collected, ...(changeCredit ? { changeCredit } : {}) });
+};
 const take = async (id) => {
   assert.equal((await call(orders, { method: "PATCH", auth: true, body: { id, action: "atribuir", driverId: "ze" } })).code, 200);
   assert.equal((await call(orders, { method: "PATCH", auth: true, body: { id, status: "saiu" } })).code, 200);
@@ -74,14 +79,16 @@ test("entregador deixa o troco de crédito: lança uma vez só (idempotente)", a
   const id = r.data.id; await take(id);
   assert.equal(await balance(phone), 0);
   // não pode passar do que o cliente realmente deu a mais, nem de R$ 50, nem sem ser dinheiro
-  assert.equal((await dr({ id, action: "entregue", collected: { method: "dinheiro", amount: 20 }, changeCredit: 9 })).code, 422);
-  assert.equal((await dr({ id, action: "entregue", collected: { method: "pix", amount: 14.99 }, changeCredit: 1 })).code, 422);
+  assert.equal((await receive(id, { method: "dinheiro", amount: 20 }, 9)).code, 422);
+  assert.equal((await receive(id, { method: "pix", amount: 14.99 }, 1)).code, 422);
   assert.equal(await balance(phone), 0);
-  const ok = await dr({ id, action: "entregue", collected: { method: "dinheiro", amount: 20 }, changeCredit: 5.01 });
+  assert.equal((await receive(id, { method: "dinheiro", amount: 20 }, 5.01)).code, 200);
+  assert.equal(await balance(phone), 5.01);
+  const ok = await dr({ id, action: "entregue" });
   assert.equal(ok.code, 200); assert.equal(ok.data.order.changeCredit, 5.01); assert.equal(ok.data.order.status, "entregue");
   assert.equal(await balance(phone), 5.01);
   // repetir não lança de novo (pedido já finalizado + índice único)
-  assert.equal((await dr({ id, action: "entregue", collected: { method: "dinheiro", amount: 20 }, changeCredit: 5.01 })).code, 409);
+  assert.equal((await dr({ id, action: "entregue" })).code, 409);
   const again = await call(orders, { method: "PATCH", auth: true, body: { id, status: "entregue", changeCredit: 5.01 } });
   assert.equal(again.code, 200); assert.equal(again.data.order.changeCredit, 5.01);
   assert.equal(await balance(phone), 5.01);
@@ -93,7 +100,7 @@ test("entregador deixa o troco de crédito: lança uma vez só (idempotente)", a
 test("o crédito vale em outro formato de WhatsApp, entra no próximo pedido, é limitado ao total e volta no cancelamento", async () => {
   const phone = "88999992002";
   const first = await place(phone); await take(first.data.id);
-  await dr({ id: first.data.id, action: "entregue", collected: { method: "dinheiro", amount: 20 }, changeCredit: 1.01 });
+  await receive(first.data.id, { method: "dinheiro", amount: 20 }, 1.01); await dr({ id: first.data.id, action: "entregue" });
   assert.equal(await balance("+55 (88) 9 9999-2002"), 1.01);
   assert.equal(await balance("85 99999-2002"), 0); // outro DDD = outro cliente
 
@@ -119,7 +126,7 @@ test("o crédito vale em outro formato de WhatsApp, entra no próximo pedido, é
 test("cliente pode desligar o uso do crédito; crédito maior que o pedido fica com o resto", async () => {
   const phone = "88999992003";
   const f = await place(phone, { payment: { method: "dinheiro", needsChange: true, changeFor: 50, changeVia: "credito" } }); await take(f.data.id);
-  await dr({ id: f.data.id, action: "entregue", collected: { method: "dinheiro", amount: 50 }, changeCredit: 35.01 });
+  await receive(f.data.id, { method: "dinheiro", amount: 50 }, 35.01); await dr({ id: f.data.id, action: "entregue" });
   assert.equal(await balance(phone), 35.01);
   const off = await call(orders, { method: "POST", body: { ...base, useCredit: false, customer: { ...customer, phone }, payment: { method: "pix" } } });
   assert.equal(off.data.order.creditUsed, 0); assert.equal(await balance(phone), 35.01);
@@ -142,4 +149,78 @@ test("Central entrega e deixa o troco de crédito; só dinheiro pode", async () 
   const r = await call(orders, { method: "PATCH", auth: true, body: { id: o.data.id, status: "entregue", changeCredit: 5.01 } });
   assert.equal(r.code, 200); assert.equal(await balance(phone), 5.01);
   assert.equal((await call(orders, { method: "PATCH", body: { id: o.data.id, status: "entregue", changeCredit: 5 } })).code, 401);
+});
+
+// ---------- pagamento na chegada ----------
+const track2 = (id, t, body) => call(track, { method: "POST", body: { id, t, ...body } });
+const getTrack = (id, t) => call(track, { query: { id, t } });
+
+test("chegada: só entrega depois do pagamento confirmado; cliente avisa com o token; etapas aparecem para todos", async () => {
+  const r = await place("88999993001"); const id = r.data.id; const t = r.data.token;
+  await take(id);
+  // sem chegar, nada de cobrar/entregar
+  assert.equal((await dr({ id, action: "recebi", collected: { method: "dinheiro", amount: 20 } })).code, 409);
+  assert.equal((await dr({ id, action: "entregue" })).code, 409);
+  assert.equal((await track2(id, t, { action: "paguei" })).code, 409); // entregador ainda não chegou
+  const a = await dr({ id, action: "cheguei" });
+  assert.equal(a.code, 200); assert.equal(a.data.order.payStage, "aguardando"); assert.ok(a.data.order.arrivedAt);
+  const seen = await getTrack(id, t);
+  assert.equal(seen.data.payStage, "aguardando"); assert.ok(seen.data.arrivedAt);
+  // token errado ou ausente não mexe no pedido
+  assert.equal((await track2(id, "errado", { action: "paguei" })).code, 404);
+  assert.equal((await track2(id, "", { action: "paguei" })).code, 400);
+  assert.equal((await track2(id, t, { action: "outra" })).code, 400);
+  const paid = await track2(id, t, { action: "paguei" });
+  assert.equal(paid.code, 200); assert.equal(paid.data.payStage, "cliente_pagou");
+  assert.equal((await track2(id, t, { action: "paguei" })).data.payStage, "cliente_pagou"); // idempotente
+  // o entregador vê a etapa, mas ainda não pode entregar
+  assert.equal((await dr({ id, action: "entregue" })).code, 409);
+  const central = await call(orders, { method: "PATCH", auth: true, body: { id, status: "entregue" } });
+  assert.equal(central.code, 409);
+  // valor/método obrigatórios para confirmar
+  assert.equal((await dr({ id, action: "recebi", collected: { method: "dinheiro" } })).code, 422);
+  const ok = await dr({ id, action: "recebi", collected: { method: "dinheiro", amount: 20 } });
+  assert.equal(ok.code, 200); assert.equal(ok.data.order.payStage, "confirmado"); assert.equal(ok.data.order.status, "saiu");
+  assert.equal((await dr({ id, action: "naoPagou" })).code, 409); // já confirmado
+  const done = await dr({ id, action: "entregue" });
+  assert.equal(done.code, 200); assert.equal(done.data.order.status, "entregue"); assert.equal(done.data.order.collected.amount, 20);
+});
+
+test("chegada: pedido pago online pula a cobrança e pode entregar direto", async () => {
+  const r = await place("88999993002", { payment: { method: "pix" } }); const id = r.data.id;
+  await take(id);
+  await db.query(`UPDATE delivery_orders SET pix = $2::jsonb WHERE id=$1`, [id, JSON.stringify({ status: "pago", payload: "x", paidAt: new Date().toISOString() })]);
+  const a = await dr({ id, action: "cheguei" });
+  assert.equal(a.data.order.payStage, "confirmado");
+  assert.equal((await track2(id, r.data.token, { action: "paguei" })).code, 409); // nada a pagar
+  assert.equal((await dr({ id, action: "naoPagou" })).code, 409);
+  const done = await dr({ id, action: "entregue" });
+  assert.equal(done.code, 200); assert.equal(done.data.order.status, "entregue");
+  // pago online sem nem tocar em "cheguei" também entrega
+  const r2 = await place("88999993003", { payment: { method: "pix" } }); await take(r2.data.id);
+  await db.query(`UPDATE delivery_orders SET pix = $2::jsonb WHERE id=$1`, [r2.data.id, JSON.stringify({ status: "pago", payload: "x" })]);
+  assert.equal((await dr({ id: r2.data.id, action: "entregue" })).code, 200);
+});
+
+test("chegada: cliente não pagou volta para a loja; Central vê o alerta, reenvia ou cancela", async () => {
+  const r = await place("88999993004"); const id = r.data.id;
+  await take(id); await dr({ id, action: "cheguei" });
+  const n = await dr({ id, action: "naoPagou" });
+  assert.equal(n.code, 200); assert.equal(n.data.order.payStage, "nao_pagou"); assert.equal(n.data.order.status, "saiu");
+  assert.equal((await dr({ id, action: "entregue" })).code, 409);
+  const list = await call(orders, { auth: true });
+  assert.equal(list.data.orders.find((o) => o.id === id).payStage, "nao_pagou");
+  assert.equal((await track2(id, r.data.token, { action: "paguei" })).data.payStage, "nao_pagou"); // cliente não "des-faz" o alerta
+  // Central reenvia: volta ao começo da chegada
+  const again = await call(orders, { method: "PATCH", auth: true, body: { id, action: "reenviar" } });
+  assert.equal(again.code, 200); assert.equal(again.data.order.payStage, null); assert.equal(again.data.order.arrivedAt, null);
+  assert.equal((await dr({ id, action: "cheguei" })).data.order.payStage, "aguardando");
+  // Central confirma na mão e libera a entrega
+  assert.equal((await call(orders, { method: "PATCH", body: { id, action: "pagamento" } })).code, 401);
+  const conf = await call(orders, { method: "PATCH", auth: true, body: { id, action: "pagamento", method: "pix" } });
+  assert.equal(conf.data.order.payStage, "confirmado"); assert.equal(conf.data.order.collected.by, "central");
+  assert.equal((await call(orders, { method: "PATCH", auth: true, body: { id, status: "entregue" } })).code, 200);
+  // ou cancela
+  const c = await place("88999993005"); await take(c.data.id); await dr({ id: c.data.id, action: "cheguei" }); await dr({ id: c.data.id, action: "naoPagou" });
+  assert.equal((await call(orders, { method: "PATCH", auth: true, body: { id: c.data.id, status: "cancelado" } })).data.order.status, "cancelado");
 });

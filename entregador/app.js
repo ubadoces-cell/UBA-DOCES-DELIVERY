@@ -4,7 +4,10 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const brl = (n) => `R$ ${Number(n || 0).toFixed(2).replace(".", ",")}`;
 const KEY = "uba-entregador";
 const SOUND_KEY = "uba-entregador-som";
+const GEO_KEY = "uba-entregador-local";
+const APP_VERSION = "v10";
 const CREDIT_MAX = 50; // troco máximo que pode virar crédito
+const STAGE = { aguardando: "⏳ Aguardando pagamento do cliente", cliente_pagou: "✅ Cliente diz que pagou", nao_pagou: "⚠️ Cliente não pagou · voltando" };
 const STATUS = { confirmado: "Confirmado", preparando: "Separando", saiu: "Em rota" };
 
 let auth = load();
@@ -12,10 +15,13 @@ let data = { mine: [], available: [] };
 let tab = "mine";
 let openId = null;
 let known = null;
+let stages = new Map();
 let soundWanted = localStorage.getItem(SOUND_KEY) === "1";
+let soundOff = localStorage.getItem(SOUND_KEY) === "0"; // desligado de propósito nas Configurações
 let audio = null;
 let timer = null;
 let pixTimer = null;
+let fastTimer = null;
 
 function load() { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch { return null; } }
 function toast(msg, bad = false) {
@@ -77,25 +83,26 @@ async function login() {
 function logout(msg) {
   geoStop();
   localStorage.removeItem(KEY); auth = null; known = null;
-  clearInterval(timer); clearInterval(pixTimer); closeSheet();
+  clearInterval(timer); clearInterval(pixTimer); clearInterval(fastTimer); closeSheet(); closeCfg();
   ["home", "detail"].forEach((id) => $(id).classList.add("hidden"));
   $("login").classList.remove("hidden");
   $("loginErr").textContent = msg || "";
   renderDots();
 }
-$("logout").addEventListener("click", () => {
+function sair() {
   if (!confirm("Sair do app?")) return;
   // Some do mapa da Central na hora.
   api("PATCH", { action: "localDesligar" }).catch(() => {});
   logout();
-});
+}
+$("logout").addEventListener("click", sair);
 
 // ---------- som ----------
 function unlockAudio() {
   try { audio = audio || new AudioContext(); audio.resume(); } catch { /* sem áudio */ }
 }
 function beep(notes = [784, 1047, 1319]) {
-  if (!audio) return;
+  if (!audio || soundOff) return;
   const t = audio.currentTime;
   notes.forEach((f, i) => {
     const o = audio.createOscillator(); const g = audio.createGain();
@@ -105,9 +112,9 @@ function beep(notes = [784, 1047, 1319]) {
     o.connect(g).connect(audio.destination); o.start(t + i * 0.22); o.stop(t + i * 0.22 + 0.22);
   });
 }
-function syncSound() { $("soundBar").classList.toggle("hidden", Boolean(soundWanted && audio)); }
+function syncSound() { $("soundBar").classList.toggle("hidden", Boolean(soundOff || (soundWanted && audio))); }
 $("soundOn").addEventListener("click", () => {
-  unlockAudio(); soundWanted = true; localStorage.setItem(SOUND_KEY, "1"); beep(); syncSound();
+  unlockAudio(); soundWanted = true; soundOff = false; localStorage.setItem(SOUND_KEY, "1"); beep(); syncSound();
 });
 document.addEventListener("pointerdown", () => { if (soundWanted && !audio) { unlockAudio(); syncSound(); } }, { once: true });
 
@@ -117,16 +124,26 @@ async function start() {
   $("home").classList.remove("hidden");
   $("meName").textContent = auth.driver?.name || "Entregador";
   syncSound();
-  geoStart();
+  if (geoWanted()) geoStart(); else geoShow("off");
   await refresh();
   clearInterval(timer);
   timer = setInterval(refresh, 15000);
+  // Esperando o cliente pagar: confere mais rápido (a cada 4 s) enquanto o detalhe está aberto.
+  clearInterval(fastTimer);
+  fastTimer = setInterval(() => {
+    const o = openId && find(openId);
+    if (o && o.arrivedAt && ["aguardando", "cliente_pagou"].includes(o.payStage || "aguardando") && !document.hidden) refresh();
+  }, 4000);
 }
 
 async function refresh() {
   try {
     data = await api("GET");
     const ids = new Set(data.mine.map((o) => o.id));
+    // Cliente tocou em "Já paguei": apita e avisa (o entregador ainda precisa confirmar).
+    const nowSaid = data.mine.filter((o) => o.payStage === "cliente_pagou" && stages.get(o.id) !== "cliente_pagou" && stages.has(o.id));
+    stages = new Map(data.mine.map((o) => [o.id, o.payStage]));
+    if (nowSaid.length) { beep([1047, 1319]); if (navigator.vibrate) navigator.vibrate([150, 80, 150]); toast(`#${nowSaid[0].id}: cliente diz que pagou ✅`); }
     if (known) {
       const fresh = data.mine.filter((o) => !known.has(o.id));
       if (fresh.length) {
@@ -174,6 +191,7 @@ function card(o, available) {
     <div class="addr">${esc(c.street)}, ${esc(c.number)}${c.complement ? ` · ${esc(c.complement)}` : ""}</div>
     <div class="meta">${esc(c.name)} · ${itemsCount(o)} alfajor${itemsCount(o) === 1 ? "" : "es"} · ${brl(o.total)}</div>
     <div class="collect ${o.collect.kind === "pago" ? "pago" : ""}">${esc(o.collect.text)}</div>
+    ${o.arrivedAt && o.payStage && o.payStage !== "confirmado" && o.collect.kind !== "pago" ? `<div class="stage-line ${o.payStage}">${STAGE[o.payStage]}</div>` : ""}
     ${available ? `<button class="btn take" data-take="${o.id}">Pegar esta entrega</button>` : ""}
   </article>`;
 }
@@ -267,13 +285,68 @@ function renderDetail(o) {
         ${o.creditUsed ? `<div class="promo-tag">💰 Crédito do troco usado: −${brl(o.creditUsed)}</div>` : ""}
         <div class="sum"><span>Total do pedido</span><b>${brl(o.total)}</b></div>
       </div>
-      ${!mine ? `<button class="btn" data-take="${o.id}">Pegar esta entrega</button>`
-        : o.status !== "saiu" ? `<button class="btn" id="go">🏍️ Saí para entrega</button><button class="btn line" id="finish">Já entreguei</button>`
-        : `<button class="btn ok" id="finish">${o.collect.kind === "pago" ? "Entregue ✓" : "Cobrar e finalizar"}</button>`}
+      ${!mine ? `<button class="btn" data-take="${o.id}">Pegar esta entrega</button>` : actions(o)}
     </div>`;
   $("back").onclick = closeDetail;
   if ($("go")) $("go").onclick = () => saiu(o.id);
-  if ($("finish")) $("finish").onclick = () => openCollect(o);
+  if ($("arrive")) $("arrive").onclick = () => cheguei(o.id);
+  if ($("received")) $("received").onclick = () => openCollect(o);
+  if ($("deliver")) $("deliver").onclick = () => entregar(o);
+  if ($("notPaid")) $("notPaid").onclick = () => openNotPaid(o);
+}
+
+// Botões e avisos do detalhe, conforme a etapa do pagamento na chegada.
+function actions(o) {
+  if (o.status !== "saiu") return `<button class="btn" id="go">🏍️ Saí para entrega</button>`;
+  const paid = o.collect.kind === "pago";
+  const stage = o.arrivedAt ? (o.payStage || "aguardando") : null;
+  if (!stage) return `<button class="btn ok" id="arrive">📍 Cheguei no local</button>`;
+  if (paid || stage === "confirmado") {
+    return `<div class="stage ok"><b>✅ ${paid ? "Pedido já pago" : "Pagamento confirmado"}</b><span>Entregue o pedido ao cliente.</span></div>
+      <button class="btn ok" id="deliver">Entregar pedido ✓</button>`;
+  }
+  if (stage === "nao_pagou") {
+    return `<div class="stage bad"><b>⚠️ Cliente não pagou</b><span>O pedido está voltando para a loja. A Central já foi avisada e vai decidir o que fazer.</span></div>
+      <button class="btn line" id="received">O cliente pagou afinal · Recebi o pagamento</button>`;
+  }
+  const said = stage === "cliente_pagou";
+  return `<div class="stage ${said ? "ok" : "wait"}" id="stage"><b>${said ? "✅ Cliente diz que pagou" : "⏳ Aguardando pagamento do cliente"}</b>
+      <span>${said ? `Confira ${esc(o.collect.text.replace(/^Cobrar /, ""))} e confirme abaixo.` : "O cliente já vê o aviso para pagar no app. Esta tela atualiza sozinha."}</span></div>
+    <button class="btn ok" id="received">Recebi o pagamento</button>
+    <button class="btn danger" id="notPaid">Cliente não pagou</button>`;
+}
+
+async function cheguei(id) {
+  $("arrive").disabled = true;
+  try {
+    await api("PATCH", { id, action: "cheguei" });
+    toast("Chegada avisada. O cliente já vê o pagamento 📍"); await refresh();
+  } catch (error) { toast(error.message, true); $("arrive").disabled = false; }
+}
+
+async function entregar(o) {
+  $("deliver").disabled = true;
+  try {
+    await api("PATCH", { id: o.id, action: "entregue" });
+    beep([1319, 1568]); toast(`#${o.id} entregue ✓ Valeu!`);
+    openId = null; await refresh(); closeDetail();
+  } catch (error) { toast(error.message, true); $("deliver").disabled = false; refresh(); }
+}
+
+// "Cliente não pagou": pede confirmação na própria tela (nada de confirm() do navegador).
+function openNotPaid(o) {
+  $("sheet").classList.remove("hidden");
+  $("sheetIn").innerHTML = `<h3 id="sheetTitle">Cliente não pagou?</h3>
+    <p class="hint">O pedido #${o.id} <b>não será entregue</b>: ele volta para a loja e a Central recebe um alerta vermelho. Só confirme se o cliente realmente não pagou.</p>
+    <button class="btn danger solid" id="np-yes">Sim, o cliente não pagou</button><button class="link" id="cancel">Voltar</button>`;
+  $("cancel").onclick = closeSheet;
+  $("np-yes").onclick = async () => {
+    $("np-yes").disabled = true; $("np-yes").textContent = "Avisando a Central…";
+    try {
+      await api("PATCH", { id: o.id, action: "naoPagou" });
+      closeSheet(); toast("Central avisada. Volte com o pedido para a loja."); await refresh();
+    } catch (error) { toast(error.message, true); $("np-yes").disabled = false; $("np-yes").textContent = "Tentar de novo"; }
+  };
 }
 
 async function saiu(id) {
@@ -318,7 +391,7 @@ function bindMethods(o) {
 
 async function renderPix(o, switched = false) {
   clearInterval(pixTimer);
-  const head = `<h3 id="sheetTitle">Cobrar no Pix</h3><div class="big-amount">${brl(o.total)}</div>`;
+  const head = `<h3 id="sheetTitle">Receber no Pix</h3><div class="big-amount">${brl(o.total)}</div>`;
   let pix = o.pix;
   if (!pix && data.pixOnline) {
     $("sheetIn").innerHTML = `${head}<p class="hint">Gerando QR Code…</p>`;
@@ -330,10 +403,12 @@ async function renderPix(o, switched = false) {
       <img class="qr" src="data:image/png;base64,${pix.image}" alt="QR Code Pix do pedido">
       <p class="hint" id="pixState">Mostre o QR para o cliente. Assim que cair, aparece aqui sozinho.</p>
       <button class="btn line" id="check">Conferir agora</button>
+      <button class="btn line" id="done">Recebi direto na chave Pix · confirmar</button>
       ${otherMethods("pix")}
       <button class="link" id="cancel">Voltar</button>`;
     bindMethods(o);
     $("cancel").onclick = closeSheet;
+    $("done").onclick = () => finish(o, { method: "pix", amount: o.total });
     const check = async (manual) => {
       try {
         const { order } = await api("PATCH", { id: o.id, action: "verificarPix" });
@@ -349,7 +424,7 @@ async function renderPix(o, switched = false) {
   $("sheetIn").innerHTML = `${head}
     <p class="hint">Peça para o cliente fazer o Pix para a chave da UBA${data.storePixKey ? `:<br><b style="font-size:18px;color:var(--text)">${esc(data.storePixKey)}</b>` : "."}<br>Confira o comprovante antes de confirmar.</p>
     ${data.storePixKey ? `<button class="btn line" id="copy">Copiar chave Pix</button>` : ""}
-    <button class="btn ok" id="done">Cliente pagou no Pix · Entregue ✓</button>
+    <button class="btn ok" id="done">Cliente pagou no Pix · Confirmar ✓</button>
     ${switched ? "" : otherMethods("pix")}
     <button class="link" id="cancel">Voltar</button>`;
   if (!switched) bindMethods(o);
@@ -364,9 +439,9 @@ function renderCash(o, method) {
   const changeFor = method === "dinheiro" && p.method === "dinheiro" && p.changeFor ? p.changeFor : o.total;
   const pixChange = method === "dinheiro" && p.method === "dinheiro" && p.changeVia === "pix" && p.change;
   $("sheetIn").innerHTML = method === "cartao"
-    ? `<h3 id="sheetTitle">Cobrar no cartão</h3><div class="big-amount">${brl(o.total)}</div>
+    ? `<h3 id="sheetTitle">Receber no cartão</h3><div class="big-amount">${brl(o.total)}</div>
       <p class="hint">Passe ${brl(o.total)} na maquininha e espere aprovar.</p>
-      <button class="btn ok" id="done">Cartão aprovado · Entregue ✓</button>
+      <button class="btn ok" id="done">Cartão aprovado · Confirmar ✓</button>
       ${otherMethods("cartao")}<button class="link" id="cancel">Voltar</button>`
     : `<h3 id="sheetTitle">Receber em dinheiro</h3><div class="big-amount">${brl(o.total)}</div>
       <div class="field"><label for="got">Quanto o cliente te deu?</label>
@@ -384,7 +459,7 @@ function renderCash(o, method) {
           <div class="money"><span>R$</span><input id="cr" inputmode="decimal"></div></div>
         <p class="hint" id="trHint"></p>
       </div>`}
-      <button class="btn ok" id="done">Recebi · Entregue ✓</button>
+      <button class="btn ok" id="done">Recebi · Confirmar pagamento ✓</button>
       ${otherMethods("dinheiro")}<button class="link" id="cancel">Voltar</button>`;
   bindMethods(o);
   $("cancel").onclick = closeSheet;
@@ -422,7 +497,7 @@ function renderCash(o, method) {
         $("trHint").textContent = change > 0 ? `Entregue ${brl(change)} de troco ao cliente.` : "";
         $("trHint").style.color = "";
       }
-      $("done").textContent = creditOut > 0 ? `Recebi · ${brl(creditOut)} de crédito · Entregue ✓` : "Recebi · Entregue ✓";
+      $("done").textContent = creditOut > 0 ? `Recebi · ${brl(creditOut)} de crédito · Confirmar ✓` : "Recebi · Confirmar pagamento ✓";
     }
     $("done").disabled = !ok;
   };
@@ -435,17 +510,20 @@ function renderCash(o, method) {
   $("done").onclick = () => finish(o, { method, amount: method === "cartao" ? o.total : value() }, creditOut);
 }
 
+// Confirma o pagamento (pedido a cobrar) ou entrega direto (pedido já pago).
 async function finish(o, collected, changeCredit = 0) {
   const btn = $("done");
-  btn.disabled = true; btn.textContent = "Finalizando…";
+  const paid = o.collect.kind === "pago";
+  btn.disabled = true; btn.textContent = paid ? "Finalizando…" : "Confirmando…";
   try {
-    await api("PATCH", { id: o.id, action: "entregue", collected, ...(changeCredit > 0 ? { changeCredit } : {}) });
+    await api("PATCH", { id: o.id, action: paid ? "entregue" : "recebi", collected, ...(changeCredit > 0 ? { changeCredit } : {}) });
     closeSheet();
     beep([1319, 1568]);
-    toast(changeCredit > 0 ? `#${o.id} entregue ✓ ${brl(changeCredit)} ficou de crédito do cliente 💰` : `#${o.id} entregue ✓ Valeu!`);
-    openId = null;
+    if (paid) {
+      toast(`#${o.id} entregue ✓ Valeu!`); openId = null; await refresh(); closeDetail(); return;
+    }
+    toast(changeCredit > 0 ? `Pagamento confirmado ✓ ${brl(changeCredit)} ficou de crédito do cliente 💰` : "Pagamento confirmado ✓ Agora entregue o pedido");
     await refresh();
-    closeDetail();
   } catch (error) {
     toast(error.message, true); btn.disabled = false; btn.textContent = "Tentar de novo";
   }
@@ -472,6 +550,7 @@ function geoShow(state) {
   const el = $("geoBar");
   el.className = `geo ${state}`;
   if (state === "on") el.innerHTML = `<i></i><span>Sua localização está ligada para a Central</span>`;
+  else if (state === "off") el.innerHTML = `<i></i><span>Localização desligada: a Central não vê você no mapa. Ligue em Configurações.</span>`;
   else if (state === "asking") el.innerHTML = `<i></i><span>Ligando a sua localização…</span>`;
   else if (state === "weak") el.innerHTML = `<i></i><span>Procurando o sinal do GPS… Confira se a localização do celular está ligada.</span>`;
   else if (state === "unsupported") el.innerHTML = `<i></i><span>Este celular não consegue mandar a localização pelo app.</span>`;
@@ -485,6 +564,7 @@ function geoShow(state) {
   }
 }
 
+const geoWanted = () => localStorage.getItem(GEO_KEY) !== "0";
 function geoStart() {
   if (geoWatch !== null) return;
   if (!("geolocation" in navigator)) { geoShow("unsupported"); return; }
@@ -493,7 +573,7 @@ function geoStart() {
     geoLast = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy };
     geoSend(false);
   }, (err) => {
-    if (err.code === 1) { geoStop(); geoShow("denied"); }
+    if (err.code === 1) { geoStop(); geoShow("denied"); syncCfg(); }
     else if (!geoLast) geoShow("weak");
   }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
   clearInterval(geoTimer);
@@ -519,10 +599,141 @@ async function geoSend(force) {
   try {
     await api("PATCH", { action: "local", lat: pos.lat, lng: pos.lng, acc: pos.acc });
     geoSent = { ...pos, t: now };
-    geoShow("on");
+    geoShow("on"); syncCfg();
   } catch { /* tenta de novo no próximo */ } finally { geoSending = false; }
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && auth?.token) geoSend(true); });
+
+
+// ---------- configurações ----------
+// Nada de aviso automático para instalar: o convite só existe aqui dentro (pedido do CHICABA).
+let installEvt = null;
+const UA = navigator.userAgent;
+const isIOS = /iPhone|iPad|iPod/i.test(UA) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const iosSafari = isIOS && !/CriOS|FxiOS|EdgiOS|OPiOS|Instagram|FBAN|FBAV|WhatsApp|Line\//i.test(UA);
+const installed = () => window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; syncCfg(); });
+window.addEventListener("appinstalled", () => { installEvt = null; syncCfg(); });
+
+const mg = $("mg"), mgCam = $("mgCam"), mgFinger = $("mgFinger"), mgCap = $("mgCap");
+const instSteps = [...document.querySelectorAll("#instIosSteps li")];
+const MG_STEPS = [
+  { s: "0", t: 1, cap: "Toque nos 3 risquinhos ao lado do endereço", zoom: 1.5 },
+  { s: "1", t: 2, cap: "Toque em Compartilhar", zoom: 1.45 },
+  { s: "2", t: 3, cap: "Toque em Ver Mais", zoom: 1.4 },
+  { s: "3", t: 4, cap: "Toque em Adicionar à Tela de Início", zoom: 1.4 },
+  { s: "4", t: 5, cap: "Toque em Adicionar", zoom: 1.25, capBottom: true },
+];
+let mgTimers = [], mgRun = 0;
+const mgWait = (ms, run) => new Promise((ok) => mgTimers.push(setTimeout(() => run === mgRun && ok(), ms)));
+function mgStop() { mgRun++; mgTimers.forEach(clearTimeout); mgTimers = []; }
+function mgPoint(el) {
+  // posição do alvo dentro da "câmera" (sem contar o zoom), para o dedo parar no lugar certo
+  let x = el.offsetWidth / 2, y = el.offsetHeight / 2, n = el;
+  while (n && n !== mgCam) { x += n.offsetLeft; y += n.offsetTop; n = n.offsetParent; }
+  return { x, y };
+}
+// Animação desenhada do passo a passo no iPhone, em loop. A lista embaixo acende o passo que está passando.
+async function mgPlay(from = 0) {
+  mgStop(); const run = mgRun;
+  const W = $("mgScreen").offsetWidth, H = $("mgScreen").offsetHeight;
+  for (let i = from; run === mgRun; i = (i + 1) % MG_STEPS.length) {
+    const st = MG_STEPS[i];
+    mg.dataset.s = st.s; mgCam.style.transform = "none";
+    mg.querySelectorAll(".hot").forEach((e) => e.classList.remove("hot"));
+    instSteps.forEach((li, k) => li.classList.toggle("on", k === i));
+    mgCap.classList.add("swap");
+    await mgWait(i === from ? 150 : 650, run);
+    mgCap.querySelector("b").textContent = i + 1; mgCap.querySelector("span").textContent = st.cap;
+    mgCap.classList.toggle("bottom", !!st.capBottom); mgCap.classList.remove("swap");
+    const target = mg.querySelector(`[data-t="${st.t}"]`);
+    const p = mgPoint(target);
+    mgCam.style.transformOrigin = `${(p.x / W) * 100}% ${(p.y / H) * 100}%`;
+    mgCam.style.transform = `scale(${st.zoom})`;
+    mgFinger.style.transition = "none"; mgFinger.style.opacity = "0";
+    mgFinger.style.transform = `translate(${W * 0.62}px, ${H + 30}px)`;
+    await mgWait(60, run);
+    mgFinger.style.transition = ""; mgFinger.style.opacity = "1";
+    mgFinger.style.transform = `translate(${p.x}px, ${p.y}px)`;
+    await mgWait(1300, run);
+    target.classList.add("hot"); mgFinger.classList.remove("tap"); void mgFinger.offsetWidth; mgFinger.classList.add("tap");
+    await mgWait(650, run);
+    mgFinger.style.opacity = "0";
+    if (i === MG_STEPS.length - 1) {
+      mgCam.style.transform = "none"; mg.dataset.s = "5";
+      mgCap.classList.add("swap"); await mgWait(300, run);
+      mgCap.querySelector("b").textContent = "✓"; mgCap.querySelector("span").textContent = "Pronto! O app fica na sua tela de início";
+      mgCap.classList.remove("swap");
+      await mgWait(2200, run);
+    }
+  }
+}
+instSteps.forEach((li, k) => li.addEventListener("click", () => mgPlay(k)));
+
+let instShown = false; // o passo a passo só abre quando o entregador toca em "Baixar o app"
+function syncInstall() {
+  const done = installed();
+  $("instGo").classList.toggle("hidden", done);
+  $("instDone").classList.toggle("hidden", !done);
+  $("instSub").textContent = done ? "O app já está na tela inicial deste celular." : "Abre direto da tela inicial, igual um aplicativo. De graça.";
+  const show = !done && instShown && !installEvt;
+  $("instIos").hidden = !(show && iosSafari);
+  $("instIosOther").hidden = !(show && isIOS && !iosSafari);
+  $("instOther").hidden = !(show && !isIOS);
+  if ($("instIos").hidden) mgStop(); else if (!$("cfg").classList.contains("hidden")) mgPlay(0);
+}
+$("instGo").addEventListener("click", async () => {
+  if (installEvt) {
+    const evt = installEvt; installEvt = null;
+    evt.prompt();
+    await evt.userChoice.catch(() => {});
+    syncInstall();
+    return;
+  }
+  instShown = true; syncInstall();
+  $("instGo").scrollIntoView?.({ block: "nearest" });
+});
+
+function setSwitch(id, on) { $(id).setAttribute("aria-checked", String(on)); }
+function syncCfg() {
+  syncInstall();
+  const on = geoWatch !== null;
+  setSwitch("cfgGeo", on);
+  $("cfgGeoSub").textContent = !geoWanted() ? "Desligada: a Central não vê você no mapa."
+    : on ? (geoSent ? "Ligada: a Central vê onde você está." : "Ligando… procurando o sinal do GPS.")
+    : "Bloqueada pelo celular. Libere a localização para este app e toque para tentar de novo.";
+  const snd = !soundOff && soundWanted && Boolean(audio);
+  setSwitch("cfgSound", snd);
+  $("cfgSoundSub").textContent = snd ? "Ligado: o celular apita quando chega entrega." : "Desligado: você não ouve o aviso de entrega nova.";
+}
+function openCfg() {
+  $("cfg").classList.remove("hidden");
+  $("cfgVer").textContent = `UBA Entregador · versão ${APP_VERSION}`;
+  syncCfg();
+}
+function closeCfg() { $("cfg").classList.add("hidden"); mgStop(); instShown = false; }
+$("cfgOpen").addEventListener("click", openCfg);
+$("cfgClose").addEventListener("click", closeCfg);
+$("cfg").addEventListener("dblclick", (e) => { if (e.target === $("cfg")) closeCfg(); }); // fora: só dois cliques
+$("cfgGeo").addEventListener("click", () => {
+  if (geoWatch !== null) {
+    localStorage.setItem(GEO_KEY, "0"); geoStop(); geoShow("off");
+    api("PATCH", { action: "localDesligar" }).catch(() => {});
+    toast("Localização desligada. A Central não vê você.");
+  } else {
+    localStorage.removeItem(GEO_KEY); geoStart(); toast("Ligando a localização…");
+  }
+  syncCfg();
+});
+$("cfgSound").addEventListener("click", () => {
+  if (!soundOff && soundWanted && audio) {
+    soundOff = true; localStorage.setItem(SOUND_KEY, "0");
+  } else {
+    unlockAudio(); soundOff = false; soundWanted = true; localStorage.setItem(SOUND_KEY, "1"); beep();
+  }
+  syncSound(); syncCfg();
+});
+$("cfgLogout").addEventListener("click", sair);
 
 // ---------- início ----------
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});

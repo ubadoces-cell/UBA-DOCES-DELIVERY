@@ -3,7 +3,7 @@ import { collectInfo } from "../shared/store.js";
 import { database, ensureSchema } from "../server/database.js";
 import { driverToken, pinMatches, readDriverToken } from "../server/driver-auth.js";
 import { fail, httpError, readBody } from "../server/http.js";
-import { publicRow, setStatus } from "../server/orders.js";
+import { needsCharge, paymentConfirmed, publicRow, setPayStage, setStatus } from "../server/orders.js";
 import { attachPix, refreshPix } from "../server/pix.js";
 import { asaasEnabled } from "../server/asaas.js";
 import { loadSettings } from "../server/settings.js";
@@ -25,6 +25,28 @@ function throttle(req) {
 }
 
 const forDriver = (row) => ({ ...publicRow(row), collect: collectInfo(row) });
+
+// O que o entregador recebeu (método, valor, observação). Pedido já pago online não cobra nada.
+function collectedFrom(row, body, driver) {
+  const info = collectInfo(row);
+  if (info.kind === "pago") {
+    return { method: row.payment?.method === "credito" ? "credito" : row.payment?.method === "pix_online" ? "pix_online" : "pix_qr", amount: Number(row.total), note: "", at: new Date().toISOString(), by: driver.id };
+  }
+  const c = body.collected && typeof body.collected === "object" ? body.collected : {};
+  const method = COLLECT_METHODS.includes(c.method) ? c.method : null;
+  const amount = Math.round(Number(c.amount) * 100) / 100;
+  if (!method) throw httpError(422, "Diga como o cliente pagou.");
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 10000) throw httpError(422, "Diga quanto recebeu.");
+  return { method, amount, note: String(c.note || "").slice(0, 200), at: new Date().toISOString(), by: driver.id };
+}
+
+// Troco que o cliente deixou de crédito no app (só dinheiro; lançado uma vez por pedido).
+async function saveChangeCredit(sql, row, collected, value) {
+  if (!(Number(value) > 0)) return;
+  if (collected.method !== "dinheiro") throw httpError(422, "Troco de crédito só vale quando o cliente pagou em dinheiro.");
+  const given = Math.round((collected.amount - Number(row.total)) * 100) / 100;
+  await addChangeCredit(sql, row, checkChangeCredit(row, value, given));
+}
 
 async function login(req, res, sql) {
   const t = throttle(req);
@@ -115,25 +137,39 @@ async function act(req, res, sql) {
     if (!fresh[0]?.pix) throw httpError(502, "Não deu pra gerar o QR agora. Use a chave Pix da UBA.");
     return res.status(200).json({ order: forDriver(fresh[0]) });
   }
+  // Chegou no endereço: o cliente passa a ver "pague ao entregador" e a cobrança começa.
+  if (body.action === "cheguei") {
+    let cur = row;
+    if (cur.status !== "saiu") cur = await setStatus(sql, id, "saiu");
+    if (cur.arrived_at && cur.pay_stage) return res.status(200).json({ order: forDriver(cur) });
+    const stage = needsCharge(cur) ? "aguardando" : "confirmado";
+    const rows = await sql.query(`UPDATE delivery_orders SET arrived_at = COALESCE(arrived_at, NOW()), pay_stage = $2, pay_stage_at = NOW(), updated_at = NOW()
+      WHERE id=$1 RETURNING *`, [id, stage]);
+    return res.status(200).json({ order: forDriver(rows[0]) });
+  }
+  // Recebeu o pagamento (mesmo que o cliente não tenha tocado em "Já paguei"): confirma e guarda troco/crédito.
+  if (body.action === "recebi") {
+    if (!row.arrived_at) throw httpError(409, "Toque em \"Cheguei no local\" primeiro.");
+    if (!needsCharge(row)) return res.status(200).json({ order: forDriver(row) });
+    if (row.pay_stage === "confirmado") return res.status(200).json({ order: forDriver(row) });
+    const collected = collectedFrom(row, body, driver);
+    await saveChangeCredit(sql, row, collected, body.changeCredit);
+    const updated = await setPayStage(sql, id, "confirmado", ["", "aguardando", "cliente_pagou", "nao_pagou"], ", collected = $4::jsonb", [JSON.stringify(collected)]);
+    return res.status(200).json({ order: forDriver(updated) });
+  }
+  // Cliente não pagou: o pedido volta para a loja e a Central recebe o alerta.
+  if (body.action === "naoPagou") {
+    if (!row.arrived_at) throw httpError(409, "Toque em \"Cheguei no local\" primeiro.");
+    if (!needsCharge(row)) throw httpError(409, "Esse pedido já está pago.");
+    if (row.pay_stage === "confirmado") throw httpError(409, "O pagamento já foi confirmado.");
+    const updated = await setPayStage(sql, id, "nao_pagou", ["", "aguardando", "cliente_pagou", "nao_pagou"]);
+    return res.status(200).json({ order: forDriver(updated) });
+  }
   if (body.action === "entregue") {
-    const info = collectInfo(row);
-    let collected;
-    if (info.kind === "pago") {
-      collected = { method: row.payment?.method === "credito" ? "credito" : row.payment?.method === "pix_online" ? "pix_online" : "pix_qr", amount: Number(row.total), note: "", at: new Date().toISOString(), by: driver.id };
-    } else {
-      const c = body.collected && typeof body.collected === "object" ? body.collected : {};
-      const method = COLLECT_METHODS.includes(c.method) ? c.method : null;
-      const amount = Math.round(Number(c.amount) * 100) / 100;
-      if (!method) throw httpError(422, "Diga como o cliente pagou.");
-      if (!Number.isFinite(amount) || amount <= 0 || amount > 10000) throw httpError(422, "Diga quanto recebeu.");
-      collected = { method, amount, note: String(c.note || "").slice(0, 200), at: new Date().toISOString(), by: driver.id };
-    }
-    // Troco que o cliente deixou de crédito no app (só dinheiro; lançado uma vez por pedido).
-    if (Number(body.changeCredit) > 0) {
-      if (collected.method !== "dinheiro") throw httpError(422, "Troco de crédito só vale quando o cliente pagou em dinheiro.");
-      const given = Math.round((collected.amount - Number(row.total)) * 100) / 100;
-      await addChangeCredit(sql, row, checkChangeCredit(row, body.changeCredit, given));
-    }
+    if (!paymentConfirmed(row)) throw httpError(409, "Confirme o pagamento do cliente antes de entregar.");
+    let collected = row.collected;
+    if (!needsCharge(row) && !collected) collected = collectedFrom(row, body, driver);
+    if (!collected) throw httpError(409, "Confirme o pagamento do cliente antes de entregar.");
     const updated = await setStatus(sql, id, "entregue", ", collected=$3::jsonb", [JSON.stringify(collected)]);
     return res.status(200).json({ order: forDriver(updated) });
   }

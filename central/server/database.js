@@ -46,6 +46,10 @@ export function ensureSchema(sql) {
       await sql.query(`ALTER TABLE delivery_orders ADD COLUMN IF NOT EXISTS promo TEXT NOT NULL DEFAULT ''`, []);
       await sql.query(`ALTER TABLE delivery_orders ADD COLUMN IF NOT EXISTS credit_used NUMERIC(10,2) NOT NULL DEFAULT 0`, []);
       await sql.query(`ALTER TABLE delivery_orders ADD COLUMN IF NOT EXISTS change_credit NUMERIC(10,2) NOT NULL DEFAULT 0`, []);
+      // Pagamento na chegada: arrived_at = entregador chegou; pay_stage = aguardando | cliente_pagou | confirmado | nao_pagou.
+      await sql.query(`ALTER TABLE delivery_orders ADD COLUMN IF NOT EXISTS arrived_at TIMESTAMPTZ`, []);
+      await sql.query(`ALTER TABLE delivery_orders ADD COLUMN IF NOT EXISTS pay_stage TEXT`, []);
+      await sql.query(`ALTER TABLE delivery_orders ADD COLUMN IF NOT EXISTS pay_stage_at TIMESTAMPTZ`, []);
       await sql.query(`CREATE INDEX IF NOT EXISTS delivery_orders_pix_idx ON delivery_orders((pix->>'qrId'))`, []);
       await sql.query(`CREATE INDEX IF NOT EXISTS delivery_orders_created_idx ON delivery_orders(created_at DESC)`, []);
       // Crédito do troco por cliente (chave = DDD + últimos 8 dígitos do WhatsApp). Saldo = soma de amount.

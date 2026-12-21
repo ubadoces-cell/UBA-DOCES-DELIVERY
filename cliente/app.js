@@ -1,6 +1,6 @@
 import {
   DAY_NAMES, DEFAULT_SETTINGS, bairroMin, brl, buildOrder, cleanLocation, feeFor, findBairro, mapsUrl, normalizeSettings, paymentOptions, paymentText, phoneKey, storeStatus, whatsappText, PROMO_FIRST, CREDIT_MAX_CHANGE,
-} from "/shared/store.js?v=11";
+} from "/shared/store.js?v=12";
 
 // ---------- utilidades ----------
 const $ = (id) => document.getElementById(id);
@@ -18,6 +18,12 @@ const PLUS = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2v10M2 7h1
 const MINUS = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 7h10" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
 const STATUS_LABEL = { novo: "Pedido enviado", confirmado: "Confirmado", preparando: "Separando", saiu: "Saiu para entrega", entregue: "Entregue", cancelado: "Cancelado" };
 const FINAL = new Set(["entregue", "cancelado"]);
+// Etapa do pagamento quando o entregador chega: muda só o texto da linha "Saiu para entrega".
+const ARRIVED_TEXT = {
+  aguardando: "Entregador chegou · aguardando pagamento", cliente_pagou: "Entregador chegou · conferindo o seu pagamento",
+  confirmado: "Pagamento confirmado · já pode receber", nao_pagou: "Pagamento não confirmado · pedido voltando",
+};
+const stageLabel = (h) => (h.status === "saiu" && h.payStage && ARRIVED_TEXT[h.payStage]) || STATUS_LABEL[h.status || "novo"] || h.status;
 
 function load(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } }
 function save(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* modo anônimo */ } }
@@ -159,7 +165,9 @@ async function boot() {
   observeGroups();
   renderPromoChip(); checkEligibility(); refreshCredit(); maybePromo();
   refreshOrders();
-  setInterval(refreshOrders, 30000);
+  // 30 s normalmente; a cada 6 s quando o pedido já saiu (para o aviso de chegada aparecer na hora).
+  let polls = 0;
+  setInterval(() => { polls += 1; if (polls % 5 === 0 || history.some((h) => h.status === "saiu")) refreshOrders(); }, 6000);
 }
 
 function renderStore() {
@@ -895,13 +903,13 @@ function showDone(entry, fresh) {
     + `<div class="pm"><span>${esc(paymentText(o.payment))}</span></div>`;
   $("doneWa").hidden = !settings.whatsapp;
   if (settings.whatsapp) $("doneWa").href = `https://wa.me/${settings.whatsapp}?text=${encodeURIComponent(whatsappText(o, entry.id))}`;
-  renderTimeline(entry.status || "novo", fresh);
+  renderTimeline(entry.status || "novo", fresh, entry.payStage);
   renderPix(entry.pix);
   clearInterval(poll);
   const tick = async () => {
     const d = await track(entry);
     if (!d || tracking !== entry) return;
-    renderTimeline(d.status);
+    renderTimeline(d.status, false, d.payStage);
     renderPix(d.status === "cancelado" ? null : d.pix);
     if (d.changeCredit > 0 && !entry.creditSeen) {
       entry.creditSeen = true; save(HIST_KEY, history);
@@ -919,6 +927,7 @@ async function track(entry) {
     if (!r.ok) return null;
     const d = await r.json();
     entry.status = d.status; if (d.pix) entry.pix = d.pix;
+    entry.payStage = d.payStage || null; entry.arrivedAt = d.arrivedAt || null; entry.srv = { total: d.total, payment: d.payment };
     save(HIST_KEY, history);
     return d;
   } catch { return null; }
@@ -944,14 +953,15 @@ $("pixCopy").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText(pixCode); toast("Código Pix copiado!"); } catch { toast("Não deu pra copiar. Use o QR Code."); }
 });
 
-function renderTimeline(current, fresh) {
+function renderTimeline(current, fresh, stage) {
   if (current === "cancelado") {
     $("doneSub").textContent = "Este pedido foi cancelado. Se tiver dúvida, chame a gente no WhatsApp.";
     $("timeline").innerHTML = ""; return;
   }
   const at = STEPS.findIndex(([s]) => s === current);
-  $("timeline").innerHTML = STEPS.map(([, label], i) => `<li class="${i <= at ? "on" : ""}${i === at ? " now" : ""}"><i></i>${label}</li>`).join("");
-  if (current === "entregue") $("doneSub").textContent = "Entregue! Bom apetite 💜";
+  $("timeline").innerHTML = STEPS.map(([s, label], i) => `<li class="${i <= at ? "on" : ""}${i === at ? " now" : ""}${s === "saiu" && stage && current === "saiu" ? " arrived" : ""}"><i></i>${s === "saiu" && current === "saiu" && stage && ARRIVED_TEXT[stage] ? ARRIVED_TEXT[stage] : label}</li>`).join("");
+  if (current === "saiu" && stage && ARRIVED_TEXT[stage]) $("doneSub").textContent = `${ARRIVED_TEXT[stage]} · a tela atualiza sozinha.`;
+  else if (current === "entregue") $("doneSub").textContent = "Entregue! Bom apetite 💜";
   else if (!fresh && current !== "novo") $("doneSub").textContent = `${STATUS_LABEL[current]} · a tela atualiza sozinha.`;
 }
 
@@ -973,14 +983,14 @@ function renderOrders() {
     const st = h.status || "novo";
     const items = h.order.items.map((i) => `${i.qty}× ${esc(i.name)}`).join("<br>");
     return `<article class="ocard"><div class="oc-top"><img src="/assets/img/icon-192.png" alt="" width="44" height="44">
-      <div><b>Pedido #${h.id}</b><small>${h.at ? when(h.at) : ""}</small></div><span class="ostat ${st}">${STATUS_LABEL[st] || st}</span></div>
+      <div><b>Pedido #${h.id}</b><small>${h.at ? when(h.at) : ""}</small></div><span class="ostat ${st}${h.payStage && st === "saiu" ? " arrived" : ""}">${stageLabel(h)}</span></div>
       <div class="oc-items">${items}</div><div class="oc-total">${brl(h.order.total)}</div>
       <div class="oc-acts"><button type="button" data-track="${h.id}">${FINAL.has(st) ? "Ver detalhes" : "Acompanhar"}</button><button type="button" class="rep" data-repeat="${h.id}">Repetir pedido</button></div></article>`;
   }).join("");
   const active = history.find((h) => !FINAL.has(h.status || "novo"));
   $("ordersDot").hidden = !active;
   $("trackLast").hidden = !active;
-  if (active) $("trackLastText").textContent = `Pedido #${active.id} · ${STATUS_LABEL[active.status || "novo"]}`;
+  if (active) $("trackLastText").textContent = `Pedido #${active.id} · ${stageLabel(active)}`;
 }
 
 async function refreshOrders() {
@@ -988,7 +998,87 @@ async function refreshOrders() {
   if (!recent.length) return;
   await Promise.all(recent.map(track));
   renderOrders();
+  syncArrive();
 }
+
+// ---------- entregador chegou: pagar para receber ----------
+// Aparece sozinho (mesmo se o cliente só abrir o app) enquanto o pedido estiver "chegou" e ainda não confirmado.
+let arriveMinAt = 0;
+let arriveId = null;
+const waitingPay = () => history.find((h) => h.status === "saiu" && h.arrivedAt && (h.payStage === "aguardando" || h.payStage === "cliente_pagou") && h.srv
+  && h.srv.payment?.method !== "credito" && h.srv.total > 0);
+const money = (n) => brl(n);
+
+function arriveBody(h) {
+  const total = Number(h.srv.total);
+  const p = h.srv.payment || {};
+  const said = h.payStage === "cliente_pagou";
+  $("arriveId").textContent = `#${h.id}`;
+  $("arriveTitle").textContent = "O entregador chegou!";
+  $("arriveLead").textContent = said ? "Você avisou que pagou. O entregador está conferindo e já entrega o seu pedido." : `Pague ${money(total)} ao entregador para receber o seu pedido.`;
+  $("arriveAmount").innerHTML = `<small>${said ? "Valor pago" : "Valor a pagar"}</small><b>${money(total)}</b>`;
+  let how = "";
+  if (p.method === "pix" || p.method === "pix_online") {
+    const code = p.method === "pix_online" && h.pix?.payload ? h.pix.payload : "";
+    const key = code || settings.pixKey;
+    how = `<div class="ah-title">Pague no Pix</div>${key ? `<div class="ah-key" id="arriveKey">${esc(code ? "Código Pix copia e cola" : key)}</div>
+      ${!code && settings.pixName ? `<div class="ah-sub">${esc(settings.pixName)}</div>` : ""}
+      <button type="button" class="btn-ghost ah-copy" id="arriveCopy">${code ? "Copiar código Pix" : "Copiar chave"}</button>` : `<div class="ah-sub">Peça a chave Pix ao entregador.</div>`}`;
+    arriveBody.copyText = key || "";
+  } else if (p.method === "cartao") {
+    how = `<div class="ah-title">Pague na maquininha do entregador</div><div class="ah-sub">Débito ou crédito, ele leva a maquininha.</div>`;
+    arriveBody.copyText = "";
+  } else {
+    const troco = p.changeFor > 0 ? Number(p.change) || Math.max(0, p.changeFor - total) : 0;
+    how = `<div class="ah-title">Tenha ${money(total)} em mãos</div>
+      ${p.changeFor > 0 ? `<div class="ah-sub">Você pediu troco para ${money(p.changeFor)} · troco de ${money(troco)}${p.changeVia === "credito" ? `<br>💰 Esse troco fica de crédito no app para o próximo pedido.` : p.changeVia === "pix" ? "<br>O troco vai por Pix." : ""}</div>` : `<div class="ah-sub">Sem troco: o valor certinho.</div>`}`;
+    arriveBody.copyText = "";
+  }
+  $("arriveHow").innerHTML = how;
+  $("arrivePaid").hidden = said;
+  $("arrivePaid").disabled = false; $("arrivePaid").textContent = "Já paguei";
+  if (said) $("arriveHow").insertAdjacentHTML("beforeend", `<p class="arrive-wait"><span class="spin" aria-hidden="true"></span>Aguardando o entregador confirmar…</p>`);
+  const copy = $("arriveCopy");
+  if (copy) copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(arriveBody.copyText); toast("Copiado!"); copy.textContent = "Copiado ✓"; } catch { toast("Não deu pra copiar. Anote: " + arriveBody.copyText); }
+  };
+}
+
+function syncArrive() {
+  const h = waitingPay();
+  const box = $("arrive");
+  if (!h) {
+    if (arriveId !== null) { arriveId = null; arriveMinAt = 0; document.body.classList.remove("lock-arrive"); }
+    box.hidden = true; $("arrivePill").hidden = true;
+    return;
+  }
+  const first = arriveId !== h.id;
+  if (first) { arriveId = h.id; arriveMinAt = 0; if (navigator.vibrate) navigator.vibrate([200, 100, 200]); }
+  // Minimizado volta sozinho depois de um tempo (ou quando o cliente reabre o app), enquanto não pagar.
+  if (arriveMinAt && Date.now() - arriveMinAt > 45000) arriveMinAt = 0;
+  const open = !arriveMinAt;
+  arriveBody(h);
+  box.hidden = !open; $("arrivePill").hidden = open;
+  document.body.classList.toggle("lock-arrive", open);
+  if (open && first) setTimeout(() => $("arriveCard").focus({ preventScroll: true }), 50);
+}
+$("arriveMin").addEventListener("click", () => { arriveMinAt = Date.now(); syncArrive(); });
+$("arrivePill").addEventListener("click", () => { arriveMinAt = 0; syncArrive(); });
+// Fora do cartão: um clique não fecha (regra do CHICABA); dois cliques seguidos minimizam.
+$("arrive").addEventListener("dblclick", (e) => { if (e.target === $("arrive")) { arriveMinAt = Date.now(); syncArrive(); } });
+$("arrivePaid").addEventListener("click", async () => {
+  const h = waitingPay();
+  if (!h) return;
+  const btn = $("arrivePaid"); btn.disabled = true; btn.textContent = "Avisando…";
+  try {
+    const r = await fetch("/api/track", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: h.id, t: h.token, action: "paguei" }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || "Não deu pra avisar agora.");
+    h.payStage = d.payStage; save(HIST_KEY, history);
+    toast("Avisamos o entregador 💜"); renderOrders(); syncArrive();
+  } catch (error) { toast(error.message); btn.disabled = false; btn.textContent = "Já paguei"; }
+});
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { arriveMinAt = 0; refreshOrders(); } });
 
 function repeatOrder(id) {
   const h = history.find((x) => x.id === id);

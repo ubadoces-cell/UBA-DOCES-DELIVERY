@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@1,500;1,600&family=Montserrat:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css?v=18">
+  <link rel="stylesheet" href="/style.css?v=19">
 </head>
 <body>
   <div class="app" id="app">
@@ -452,7 +452,22 @@
     </div>
   </div>
 
+  <!-- ============ ENTREGADOR CHEGOU: PAGAR PARA RECEBER ============ -->
+  <div class="arrive" id="arrive" role="dialog" aria-modal="true" aria-labelledby="arriveTitle" hidden>
+    <div class="arrive-card" id="arriveCard" tabindex="-1">
+      <div class="arrive-bike" aria-hidden="true">🛵</div>
+      <span class="arrive-badge" id="arriveBadge">Pedido <span id="arriveId"></span></span>
+      <h2 id="arriveTitle">O entregador chegou!</h2>
+      <p class="arrive-lead" id="arriveLead"></p>
+      <div class="arrive-amount" id="arriveAmount"></div>
+      <div class="arrive-how" id="arriveHow"></div>
+      <button type="button" class="btn-y" id="arrivePaid">Já paguei</button>
+      <button type="button" class="btn-ghost" id="arriveMin">Minimizar</button>
+    </div>
+  </div>
+  <button type="button" class="arrive-pill" id="arrivePill" hidden><span aria-hidden="true">🛵</span> <b>Entregador chegou</b> · toque para pagar</button>
+
   <div class="toast-wrap" id="toasts" aria-live="polite"></div>
-  <script type="module" src="/app.js?v=19"></script>
+  <script type="module" src="/app.js?v=20"></script>
 </body>
 </html>

@@ -5,7 +5,7 @@ import { fail, httpError, isAdmin, readBody } from "../server/http.js";
 import { loadSettings } from "../server/settings.js";
 import { attachPix, refreshPix } from "../server/pix.js";
 import { asaasEnabled } from "../server/asaas.js";
-import { hasPriorOrder, publicRow, setStatus } from "../server/orders.js";
+import { hasPriorOrder, needsCharge, publicRow, setPayStage, setStatus } from "../server/orders.js";
 import { addChangeCredit, checkChangeCredit, creditBalance, spendCredit } from "../server/credits.js";
 import { geoCheck } from "../server/geocheck.js";
 import { listDriverLocations } from "../server/locations.js";
@@ -82,7 +82,33 @@ async function update(req, res, sql) {
     if (!rows[0]) throw httpError(404, "Pedido não encontrado.");
     return res.status(200).json({ order: publicRow(rows[0]) });
   }
+  // Central confirma o pagamento na mão (entrega da própria loja) ou reenvia um pedido que voltou.
+  if (body.action === "pagamento" || body.action === "reenviar") {
+    const found = (await sql.query(`SELECT * FROM delivery_orders WHERE id=$1`, [id]))[0];
+    if (!found) throw httpError(404, "Pedido não encontrado.");
+    if (found.status === "entregue" || found.status === "cancelado") throw httpError(409, "Esse pedido já foi finalizado.");
+    if (body.action === "reenviar") {
+      const rows = await sql.query(`UPDATE delivery_orders SET pay_stage=NULL, arrived_at=NULL, pay_stage_at=NOW(), status='saiu', updated_at=NOW(),
+        history = history || jsonb_build_array(jsonb_build_object('status','saiu','at',NOW())) WHERE id=$1 RETURNING *`, [id]);
+      return res.status(200).json({ order: publicRow(rows[0]) });
+    }
+    if (!needsCharge(found)) return res.status(200).json({ order: publicRow(found) });
+    const method = ["pix", "dinheiro", "cartao"].includes(body.method) ? body.method : found.payment?.method === "dinheiro" ? "dinheiro" : found.payment?.method === "cartao" ? "cartao" : "pix";
+    const collected = { method, amount: Number(found.total), note: "Confirmado pela Central", at: new Date().toISOString(), by: "central" };
+    if (Number(body.changeCredit) > 0) {
+      if (method !== "dinheiro") throw httpError(422, "Troco de crédito só vale quando o cliente pagou em dinheiro.");
+      await addChangeCredit(sql, found, checkChangeCredit(found, body.changeCredit));
+    }
+    const rows = await sql.query(`UPDATE delivery_orders SET arrived_at = COALESCE(arrived_at, NOW()), pay_stage='confirmado', pay_stage_at=NOW(), collected=$2::jsonb, updated_at=NOW()
+      WHERE id=$1 RETURNING *`, [id, JSON.stringify(collected)]);
+    return res.status(200).json({ order: publicRow(rows[0]) });
+  }
   if (!STATUSES.includes(body.status) || !id) throw httpError(400, "Pedido ou status inválido.");
+  // Se a cobrança na chegada já começou, só entrega depois de confirmar o pagamento.
+  if (body.status === "entregue") {
+    const cur = (await sql.query(`SELECT * FROM delivery_orders WHERE id=$1`, [id]))[0];
+    if (cur && (cur.pay_stage || cur.driver_id) && cur.pay_stage !== "confirmado" && needsCharge(cur)) throw httpError(409, "Confirme o pagamento antes de marcar como entregue.");
+  }
   // Entregue com o troco deixado de crédito pelo cliente (a Central entregou).
   if (body.status === "entregue" && Number(body.changeCredit) > 0) {
     const found = (await sql.query(`SELECT * FROM delivery_orders WHERE id=$1`, [id]))[0];

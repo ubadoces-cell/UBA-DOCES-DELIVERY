@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css?v=5">
+  <link rel="stylesheet" href="/style.css?v=7">
 </head>
 <body>
   <div class="app">
@@ -41,7 +41,10 @@
     <main class="hidden" id="home">
       <header class="hdr">
         <div class="me"><img src="/assets/img/logo.png" alt="" width="44" height="34"><div><b id="meName">…</b><span id="meStat">…</span></div></div>
-        <button class="ghost" id="logout">Sair</button>
+        <div class="hdr-btns">
+          <button class="ghost gear" id="cfgOpen" type="button" aria-label="Configurações"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"/><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M19.4 13.5a7.7 7.7 0 0 0 0-3l1.8-1.4-1.9-3.3-2.2.8a7.6 7.6 0 0 0-2.6-1.5L14 2.7h-4l-.5 2.4A7.6 7.6 0 0 0 6.9 6.6l-2.2-.8-1.9 3.3 1.8 1.4a7.7 7.7 0 0 0 0 3l-1.8 1.4 1.9 3.3 2.2-.8a7.6 7.6 0 0 0 2.6 1.5l.5 2.4h4l.5-2.4a7.6 7.6 0 0 0 2.6-1.5l2.2.8 1.9-3.3Z"/></svg></button>
+          <button class="ghost" id="logout">Sair</button>
+        </div>
       </header>
       <div class="geo asking" id="geoBar" role="status" aria-live="polite"></div>
       <div class="sound hidden" id="soundBar"><span>🔔 Ative o som para ouvir entrega nova</span><button id="soundOn">Ativar</button></div>
@@ -62,7 +65,102 @@
     <div class="sheet-in" id="sheetIn"></div>
   </div>
 
+  <!-- CONFIGURAÇÕES -->
+  <div class="sheet hidden" id="cfg" role="dialog" aria-modal="true" aria-labelledby="cfgTitle">
+    <div class="sheet-in cfg-in">
+      <button class="cfg-x" type="button" id="cfgClose" aria-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>
+      <h3 id="cfgTitle">Configurações</h3>
+
+      <section class="cfg-card" id="cfgInstall">
+        <div class="cfg-row">
+          <img class="cfg-ico" src="/assets/img/icon-192.png" alt="" width="46" height="46">
+          <div class="cfg-txt"><b>Baixar o app no celular</b><small id="instSub">Abre direto da tela inicial, igual um aplicativo. De graça.</small></div>
+        </div>
+        <button class="btn" type="button" id="instGo">Baixar o app</button>
+        <p class="cfg-done hidden" id="instDone">App já instalado ✓</p>
+        <div id="instIos" hidden>
+          <div class="mg" id="mg" aria-hidden="true">
+                  <div class="mg-phone"><div class="mg-island"></div>
+                    <div class="mg-screen" id="mgScreen">
+                      <div class="mg-cam" id="mgCam">
+                        <div class="mg-page">
+                          <div class="mg-top"><i></i><i></i></div>
+                          <div class="mg-card"><b></b><span><i></i><i></i></span></div>
+                          <div class="mg-row"><i></i><i></i><i></i></div>
+                          <div class="mg-lines"><i></i><i></i><i></i></div>
+                        </div>
+                        <div class="mg-bar">
+                          <span class="mg-back">‹</span>
+                          <span class="mg-pill"><span class="mg-ham" data-t="1"><i></i><i></i><i></i></span><span class="mg-url">uba-entregador…</span><span class="mg-rl">↻</span></span>
+                          <span class="mg-tabs"></span>
+                        </div>
+                        <div class="mg-menu">
+                          <div class="mg-mi" data-t="2"><span class="mg-ic">⬆︎</span>Compartilhar</div>
+                          <div class="mg-mi"><span class="mg-ic">☆</span>Adicionar a Favoritos</div>
+                          <div class="mg-mi"><span class="mg-ic">⬇︎</span>Downloads</div>
+                          <div class="mg-mi"><span class="mg-ic">⌕</span>Buscar na Página</div>
+                        </div>
+                        <div class="mg-share">
+                          <div class="mg-sh-h"><img src="/assets/img/icon-192.png" alt=""><span><b>UBA Entregador</b><small>uba-entregador.vercel.app</small></span><em>✕</em></div>
+                          <div class="mg-apps"><i style="--c:#2f8bff"></i><i style="--c:#34c759"></i><i style="--c:#3e9bff"></i><i style="--c:#ffd23f"></i></div>
+                          <div class="mg-acts"><span><i>⧉</i>Copiar</span><span><i>☆</i>Favoritos</span><span><i>∞</i>Leitura</span><span data-t="3"><i class="mg-more">⌄</i>Ver Mais</span></div>
+                          <div class="mg-list">
+                            <div>☆ Preferidos</div>
+                            <div>⌕ Buscar na Página</div>
+                            <div class="mg-target" data-t="4">⊞ Adicionar à Tela de Início</div>
+                          </div>
+                        </div>
+                        <div class="mg-add">
+                          <div class="mg-add-h"><em>✕</em><b>Adicionar à Tela…</b><span class="mg-blue" data-t="5">Adicionar</span></div>
+                          <div class="mg-add-r"><img src="/assets/img/icon-192.png" alt=""><span><b>UBA Entregador</b><small>https://uba-entregador…</small></span></div>
+                          <div class="mg-add-t"><span>Abrir como app web</span><i></i></div>
+                        </div>
+                        <div class="mg-done"><img src="/assets/img/icon-192.png" alt=""><b>UBA Entregador</b></div>
+                      </div>
+                      <div class="mg-finger" id="mgFinger"><span class="mg-ring"></span><span class="mg-hand">👆</span></div>
+                      <div class="mg-cap" id="mgCap"><b>1</b><span></span></div>
+                    </div>
+                  </div>
+                </div>
+                
+          <ol class="inst-steps ios" id="instIosSteps">
+                  <li data-step="0"><span class="n">1</span><span>Toque nos <b>3 risquinhos</b> <em class="ico">≡</em> ao lado do endereço do site.<small>Se o botão <b>Compartilhar</b> <em class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 10H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-1" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></em> já aparecer na barra, toque direto nele.</small></span></li>
+                  <li data-step="1"><span class="n">2</span><span>Toque em <b>Compartilhar</b>.</span></li>
+                  <li data-step="2"><span class="n">3</span><span>Toque em <b>Ver Mais</b> <em class="ico">⌄</em></span></li>
+                  <li data-step="3"><span class="n">4</span><span>Toque em <b>Adicionar à Tela de Início</b>.</span></li>
+                  <li data-step="4"><span class="n">5</span><span>Toque em <b>Adicionar</b>, o botão azul lá em cima. Pronto!</span></li>
+                </ol>
+              </div>
+        <ol class="inst-steps" id="instIosOther" hidden>
+          <li><span class="n">1</span><span>Este navegador não deixa instalar. Toque nos <b>•••</b> e escolha <b>Abrir no Safari</b>.</span></li>
+          <li><span class="n">2</span><span>No Safari, toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.</span></li>
+        </ol>
+        <ol class="inst-steps" id="instOther" hidden>
+          <li><span class="n">1</span><span>Toque no menu <b>⋮</b> do navegador (no canto de cima).</span></li>
+          <li><span class="n">2</span><span>Escolha <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.</span></li>
+        </ol>
+      </section>
+
+      <section class="cfg-card">
+        <div class="cfg-row">
+          <div class="cfg-txt"><b>Localização para a Central</b><small id="cfgGeoSub">…</small></div>
+          <button class="switch" type="button" role="switch" id="cfgGeo" aria-checked="false" aria-label="Localização para a Central"><i></i></button>
+        </div>
+      </section>
+
+      <section class="cfg-card">
+        <div class="cfg-row">
+          <div class="cfg-txt"><b>Som de novo pedido</b><small id="cfgSoundSub">…</small></div>
+          <button class="switch" type="button" role="switch" id="cfgSound" aria-checked="false" aria-label="Som de novo pedido"><i></i></button>
+        </div>
+      </section>
+
+      <button class="btn danger" type="button" id="cfgLogout">Sair do app</button>
+      <p class="cfg-ver muted" id="cfgVer"></p>
+    </div>
+  </div>
+
   <div class="toast hidden" id="toast" role="status"></div>
-  <script type="module" src="/app.js?v=8"></script>
+  <script type="module" src="/app.js?v=10"></script>
 </body>
 </html>

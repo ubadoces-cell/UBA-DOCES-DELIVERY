@@ -736,3 +736,32 @@ html[data-tema="escuro"] .store-facts li.credit-pill{background:rgba(20,160,106,
 html[data-tema="escuro"] .credit-use .cu-box{background:transparent}
 .covered{margin:0 0 14px;padding:12px 14px;border-radius:14px;background:var(--ok-soft);color:var(--ok);font-weight:800;font-size:14px;line-height:1.4}
 .covered[hidden]{display:none}
+
+/* ---------- ENTREGADOR CHEGOU: pagar para receber ---------- */
+body.lock-arrive{overflow:hidden}
+.arrive{position:fixed;inset:0;left:var(--side);width:min(100%,var(--col));z-index:90;display:grid;place-items:center;padding:20px;background:rgba(20,10,40,.72);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);animation:fadeIn .25s;overflow-y:auto}
+.arrive[hidden]{display:none}
+.arrive-card{position:relative;width:min(100%,380px);margin:auto;padding:26px 22px 20px;border-radius:28px;background:var(--card);color:var(--ink);text-align:center;box-shadow:0 30px 70px -20px rgba(20,10,40,.7);animation:promoIn .5s var(--spring) both}
+.arrive-card:focus{outline:none}
+.arrive-bike{font-size:54px;line-height:1;animation:arriveRide 1.6s ease-in-out infinite}
+@keyframes arriveRide{0%,100%{transform:translateX(-6px)}50%{transform:translateX(6px)}}
+.arrive-badge{display:inline-block;margin-top:10px;padding:4px 12px;border-radius:999px;background:var(--y);color:var(--y-ink);font-size:12px;font-weight:900;letter-spacing:.6px;text-transform:uppercase}
+.arrive-card h2{margin:12px 0 6px;font-size:25px;line-height:1.2;font-weight:900}
+.arrive-lead{margin:0 0 14px;font-size:15px;line-height:1.45;color:var(--muted)}
+.arrive-amount{margin:0 0 14px;padding:12px;border-radius:18px;background:var(--p-soft);display:grid;gap:2px}
+.arrive-amount small{font-size:12px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;color:var(--muted)}
+.arrive-amount b{font-size:38px;font-weight:900;color:var(--p);letter-spacing:-.5px}
+.arrive-how{margin:0 0 14px;padding:12px 14px;border-radius:16px;border:1.5px dashed var(--p-line);text-align:center;display:grid;gap:6px;justify-items:center}
+.ah-title{font-weight:900;font-size:16px}
+.ah-sub{font-size:13.5px;line-height:1.45;color:var(--muted)}
+.ah-key{font-weight:900;font-size:19px;letter-spacing:.3px;word-break:break-all;padding:8px 12px;border-radius:12px;background:var(--bg);width:100%;user-select:text;-webkit-user-select:text}
+.ah-copy{margin-top:2px}
+.arrive-wait{display:flex;align-items:center;justify-content:center;gap:8px;margin:4px 0 0;font-weight:800;font-size:14px;color:var(--p)}
+.arrive-card .btn-y{width:100%;font-size:18px;padding:16px 20px}
+.arrive-pill{position:fixed;z-index:85;bottom:calc(92px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);max-width:calc(100% - 24px);padding:12px 18px;border-radius:999px;background:var(--y);color:var(--y-ink);font-size:14px;box-shadow:0 12px 30px -8px rgba(0,0,0,.45);animation:promoPulse 2.2s ease-in-out infinite;white-space:nowrap}
+.arrive-pill[hidden]{display:none}
+.ostat.arrived{background:var(--y);color:var(--y-ink)}
+.timeline li.arrived.now{color:var(--p);font-weight:800}
+@media (prefers-reduced-motion:reduce){.arrive-bike,.arrive-pill{animation:none}}
+html[data-tema="escuro"] .arrive-amount b,html[data-tema="escuro"] .arrive-wait{color:var(--p-text)}
+html[data-tema="escuro"] .arrive-card{box-shadow:0 0 0 1px rgba(255,255,255,.08),0 30px 70px -20px rgba(0,0,0,.8)}

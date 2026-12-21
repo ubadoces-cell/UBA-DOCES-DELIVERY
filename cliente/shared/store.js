@@ -183,6 +183,14 @@ export function publicSettings(settings) {
   return { ...settings, drivers: (settings.drivers || []).map(({ id, name }) => ({ id, name })) };
 }
 
+// Etapas do pagamento quando o entregador chega (pay_stage). Texto curto para Central e cliente.
+export const PAY_STAGE_TEXT = {
+  aguardando: "🛵 Chegou · aguardando pagamento",
+  cliente_pagou: "💸 Cliente diz que pagou",
+  confirmado: "✅ Pago · confirmado pelo entregador",
+  nao_pagou: "⚠️ Cliente não pagou · pedido voltando",
+};
+
 // O que o entregador precisa cobrar na porta, em palavras simples.
 export function collectInfo(order) {
   const p = order?.payment || {};

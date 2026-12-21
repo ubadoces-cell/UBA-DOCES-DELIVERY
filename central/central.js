@@ -1,4 +1,4 @@
-import { DAY_NAMES, FEES_CITY, TIME_ZONE, bairroKey, brl, mapsUrl, normalizeSettings, paymentText, storeStatus } from "/shared/store.js?v=8";
+import { DAY_NAMES, FEES_CITY, PAY_STAGE_TEXT, TIME_ZONE, bairroKey, brl, collectInfo, mapsUrl, normalizeSettings, paymentText, storeStatus } from "/shared/store.js?v=9";
 import { mountTabbar } from "/tabbar.js?v=2";
 import { MAP_CENTER, googleMapsLink, initials, mapDrivers, mapOrders, sinceText } from "/map-utils.js?v=1";
 
@@ -141,6 +141,15 @@ function alertNew(fresh) {
   toast(fresh.length === 1 ? `Pedido novo #${fresh[0].id}!` : `${fresh.length} pedidos novos!`);
 }
 
+// Cliente não pagou na entrega: alerta vermelho (mesmo padrão do pedido novo, som mais grave).
+function alertRefused(list) {
+  document.title = `(!) Cliente não pagou #${list[0].id} · UBA Central`;
+  setTimeout(() => { document.title = "UBA Delivery Central"; }, 20000);
+  if (soundOn) { beep([392, 330, 262]); setTimeout(() => beep([392, 330, 262]), 1100); }
+  if (navigator.vibrate) navigator.vibrate([400, 150, 400]);
+  toast(list.length === 1 ? `⚠️ Cliente não pagou o pedido #${list[0].id} · pedido voltando` : `⚠️ ${list.length} pedidos voltando: cliente não pagou`, true);
+}
+
 // ---------- pedidos ----------
 async function loadOrders() {
   try {
@@ -152,6 +161,13 @@ async function loadOrders() {
       const wasPending = new Set(orders.filter((o) => o.pix && o.pix.status !== "pago").map((o) => o.id));
       const nowPaid = data.orders.filter((o) => wasPending.has(o.id) && o.pix?.status === "pago");
       if (nowPaid.length) { if (soundOn) beep([1046, 1318]); toast(`Pix do pedido #${nowPaid[0].id} chegou ✓`); }
+    }
+    if (known) {
+      const was = new Map(orders.map((o) => [o.id, o.payStage]));
+      const refused = data.orders.filter((o) => o.payStage === "nao_pagou" && was.get(o.id) !== "nao_pagou");
+      if (refused.length) alertRefused(refused);
+      const said = data.orders.filter((o) => o.payStage === "cliente_pagou" && was.get(o.id) !== "cliente_pagou");
+      if (said.length) { if (soundOn) beep([1046, 1318]); toast(`#${said[0].id}: cliente diz que pagou o entregador 💸`); }
     }
     known = ids;
     orders = data.orders;
@@ -255,6 +271,18 @@ function collectedText(o) {
   return `Recebido ${brl(c.amount)} · ${how}${c.by ? ` · ${esc(driverName(c.by) || c.by)}` : ""}`;
 }
 
+// Etapa do pagamento na chegada (chip) e, quando precisa, o botão para a Central confirmar na mão.
+const stageClass = { aguardando: "wait", cliente_pagou: "wait", confirmado: "ok", nao_pagou: "bad" };
+const needsPayStep = (o) => o.status === "saiu" && collectInfo(o).kind !== "pago" && (o.payStage ? o.payStage !== "confirmado" : Boolean(o.driverId));
+function stageBlock(o) {
+  if (!o.payStage || ["entregue", "cancelado"].includes(o.status)) return "";
+  if (o.payStage === "nao_pagou") {
+    return `<div class="stage-alert" role="alert"><b>⚠️ Cliente não pagou — pedido voltando</b><span>${esc(driverName(o.driverId) || "O entregador")} está voltando com o pedido.</span>
+      <div class="stage-acts"><button data-resend="${o.id}">Reenviar</button><button data-pay="${o.id}">Recebi o pagamento</button></div></div>`;
+  }
+  return `<div><span class="tag ${stageClass[o.payStage]} stage-chip">${PAY_STAGE_TEXT[o.payStage]}</span></div>`;
+}
+
 function card(o) {
   const c = o.customer;
   const late = o.status === "novo" && minutesSince(o.createdAt) >= LATE_MIN;
@@ -270,8 +298,9 @@ function card(o) {
     <div class="pay">${esc(paymentText(o.payment))}${o.fee ? ` · entrega ${brl(o.fee)}` : ""}</div>
     ${o.promo ? `<div><span class="tag ok promo-tag">🎁 ${esc(o.promo)}</span></div>` : ""}
     ${creditTags(o)}
+    ${stageBlock(o)}
     ${driverSelect(o)}${changeSelect(o)}
-    ${NEXT[o.status] ? `<button class="btn go" data-set="${NEXT[o.status]}" data-id="${o.id}">${NEXT_LABEL[o.status]}</button>` : ""}
+    ${needsPayStep(o) && o.payStage !== "nao_pagou" ? `<button class="btn go" data-pay="${o.id}">💸 Confirmar pagamento</button>` : NEXT[o.status] && !(o.payStage === "nao_pagou") ? `<button class="btn go" data-set="${NEXT[o.status]}" data-id="${o.id}">${NEXT_LABEL[o.status]}</button>` : ""}
     <div class="mini">
       <a href="${wa}" target="_blank" rel="noopener">WhatsApp</a>
       <a href="${maps}" target="_blank" rel="noopener">${c.location ? "📍 Mapa exato" : "Mapa"}</a>
@@ -331,6 +360,26 @@ function printOrder(o) {
   window.print();
 }
 
+async function confirmPay(btn, id) {
+  btn.disabled = true;
+  try {
+    const o0 = orders.find((x) => x.id === id);
+    const credit = o0 && changeSelect(o0) && (chgChoice[id] || chgDefault(o0)) === "credito" ? o0.payment.change : 0;
+    const { order } = await api("/api/orders", { method: "PATCH", body: JSON.stringify({ id, action: "pagamento", method: o0?.payment?.method, ...(credit > 0 ? { changeCredit: credit } : {}) }) });
+    orders = orders.map((o) => (o.id === order.id ? order : o)); renderOrders();
+    toast(`#${id}: pagamento confirmado ✅ Já pode marcar como entregue`);
+  } catch (error) { toast(error.message, true); btn.disabled = false; }
+}
+
+async function resend(btn, id) {
+  btn.disabled = true;
+  try {
+    const { order } = await api("/api/orders", { method: "PATCH", body: JSON.stringify({ id, action: "reenviar" }) });
+    orders = orders.map((o) => (o.id === order.id ? order : o)); renderOrders();
+    toast(`#${id} reenviado: o entregador pode tentar de novo`);
+  } catch (error) { toast(error.message, true); btn.disabled = false; }
+}
+
 async function setStatus(btn, id, status) {
   btn.disabled = true;
   try {
@@ -371,6 +420,10 @@ document.addEventListener("click", async (e) => {
     } catch (error) { toast(error.message, true); renderOrders(); }
     return;
   }
+  const pay = e.target.closest("[data-pay]");
+  if (pay) { confirmPay(pay, Number(pay.dataset.pay)); return; }
+  const rs = e.target.closest("[data-resend]");
+  if (rs) { resend(rs, Number(rs.dataset.resend)); return; }
   const s = e.target.closest("[data-set]");
   if (s) {
     const id = Number(s.dataset.id);
