@@ -533,3 +533,9 @@ input,textarea,select,[contenteditable]{-webkit-user-select:text;user-select:tex
 .stage-acts{display:flex;gap:8px;margin-top:2px}
 .stage-acts button{flex:1;font:inherit;font-weight:800;font-size:13px;padding:8px 10px;border-radius:10px;border:1.5px solid var(--bad);background:transparent;color:inherit;cursor:pointer}
 .stage-acts button:first-child{background:var(--bad);color:#3a0710}
+
+/* PC: botão Salvar fica no canto direito da tela, fora do conteúdo */
+@media (min-width:900px){
+  .savebar{position:fixed;right:28px;bottom:calc(28px + env(safe-area-inset-bottom));left:auto;top:auto;margin:0;padding:0;z-index:60;flex-direction:column;align-items:flex-end;gap:8px}
+  .savebar .btn{box-shadow:0 14px 34px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.08)}
+}
