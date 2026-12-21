@@ -1,8 +1,8 @@
 // Service worker do UBA Delivery Cliente: deixa o app abrir rápido e funcionar como aplicativo instalado.
 // Pedidos e preços (/api) SEMPRE vêm da internet: nunca ficam guardados aqui.
-const CACHE = "uba-delivery-v23";
+const CACHE = "uba-delivery-v24";
 const SHELL = [
-  "/", "/style.css?v=21", "/app.js?v=22", "/tabbar.js?v=1", "/shared/store.js?v=12", "/manifest.webmanifest?v=6",
+  "/", "/style.css?v=21", "/app.js?v=23", "/tabbar.js?v=1", "/shared/store.js?v=12", "/manifest.webmanifest?v=6",
   "/assets/img/logo.png", "/assets/img/mascote-curujuba.png", "/assets/img/icon-192.png", "/assets/img/icon-512.png",
 ];
 

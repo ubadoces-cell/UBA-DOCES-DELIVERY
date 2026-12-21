@@ -281,6 +281,8 @@ function currentFee() { const b = bairroValue(); return b ? feeFor(settings, b) 
 // Pedido mínimo do bairro escolhido (o mínimo geral é conferido no buildOrder).
 function minFor(b = bairroValue()) { return b ? bairroMin(settings, b) : 0; }
 function minShort() {
+  // Só faz sentido com alfajores na sacola e fechando pedido (em "Meus dados" não tem pedido).
+  if (mode === "profile" || !count()) return null;
   const b = bairroValue(); const min = minFor(b);
   if (!min || currentFee() === null || subtotal() >= min) return null;
   return `No bairro ${findBairro(settings, b)?.bairro || b} o pedido mínimo é ${brl(min)}. Faltam ${brl(min - subtotal())}: que tal mais um alfajor?`;
@@ -670,7 +672,7 @@ function bairroLabel(f) {
 }
 function fillBairros() {
   const sel = $("f-bairro");
-  const opts = activeBairros().map((f) => `<option value="${esc(f.bairro)}">${esc(bairroLabel(f))}</option>`);
+  const opts = activeBairros().map((f) => `<option value="${esc(f.bairro)}">${esc(f.bairro)}</option>`);
   if (!settings.fees.length || settings.allowOtherBairro) opts.push(`<option value="${OTHER}">${settings.fees.length ? "Outro bairro" : "Digitar meu bairro"}</option>`);
   sel.innerHTML = `<option value="">Escolha seu bairro…</option>${opts.join("")}`;
   if (!settings.fees.length) { sel.value = OTHER; sel.classList.add("hidden"); }

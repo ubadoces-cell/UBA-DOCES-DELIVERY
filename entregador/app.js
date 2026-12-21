@@ -6,7 +6,7 @@ const brl = (n) => `R$ ${Number(n || 0).toFixed(2).replace(".", ",")}`;
 const KEY = "uba-entregador";
 const SOUND_KEY = "uba-entregador-som";
 const GEO_KEY = "uba-entregador-local";
-const APP_VERSION = "v13";
+const APP_VERSION = "v14";
 const CREDIT_MAX = 50; // troco máximo que pode virar crédito
 const STAGE = { aguardando: "⏳ Aguardando pagamento do cliente", cliente_pagou: "✅ Cliente diz que pagou", nao_pagou: "⚠️ Cliente não pagou · voltando" };
 const STATUS = { confirmado: "Confirmado", preparando: "Separando", saiu: "Em rota" };
@@ -208,7 +208,7 @@ function renderList() {
   const list = tab === "mine" ? data.mine : data.available;
   if (!list.length) {
     $("list").innerHTML = tab === "mine"
-      ? `<div class="empty"><img src="/assets/img/mascote-app.png" alt=""><b>Nenhuma entrega com você</b>Quando a Central mandar uma entrega, ela aparece aqui e o celular apita.${data.available.length ? `<br><br><button class="btn line" data-tab="available">Ver ${data.available.length} disponíve${data.available.length === 1 ? "l" : "is"}</button>` : ""}</div>`
+      ? `<div class="empty"><img src="/assets/img/mascote-curujuba.png" alt=""><b>Nenhuma entrega com você</b>Quando a Central mandar uma entrega, ela aparece aqui e o celular apita.${data.available.length ? `<br><br><button class="btn line" data-tab="available">Ver ${data.available.length} disponíve${data.available.length === 1 ? "l" : "is"}</button>` : ""}</div>`
       : `<div class="empty"><b>Nada disponível agora</b>Pedidos sendo separados sem entregador aparecem aqui.</div>`;
     return;
   }
