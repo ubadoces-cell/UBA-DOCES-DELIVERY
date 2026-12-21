@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css?v=8">
+  <link rel="stylesheet" href="/style.css?v=9">
 </head>
 <body>
   <div class="app">
@@ -58,12 +58,9 @@
         </div>
       </section>
       <div class="sound hidden" id="soundBar"><span>🔔 Ative o som para ouvir entrega nova</span><button id="soundOn">Ativar</button></div>
-      <nav class="tabs" role="tablist">
-        <button role="tab" data-tab="mine" class="on" aria-selected="true">Minhas <em id="cMine">0</em></button>
-        <button role="tab" data-tab="available" aria-selected="false">Disponíveis <em id="cAvail">0</em></button>
-      </nav>
       <section class="list" id="list" aria-live="polite"></section>
       <p class="updated muted" id="updated"></p>
+      <div id="tabbarHost"></div>
     </main>
 
     <!-- DETALHE -->
@@ -171,6 +168,6 @@
   </div>
 
   <div class="toast hidden" id="toast" role="status"></div>
-  <script type="module" src="/app.js?v=11"></script>
+  <script type="module" src="/app.js?v=12"></script>
 </body>
 </html>

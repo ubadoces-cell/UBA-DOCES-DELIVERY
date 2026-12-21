@@ -1,11 +1,12 @@
 // UBA Entregador: app do motoboy. Tudo passa pela API da Central (/api/driver).
+import { mountTabbar } from "/tabbar.js?v=1";
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const brl = (n) => `R$ ${Number(n || 0).toFixed(2).replace(".", ",")}`;
 const KEY = "uba-entregador";
 const SOUND_KEY = "uba-entregador-som";
 const GEO_KEY = "uba-entregador-local";
-const APP_VERSION = "v11";
+const APP_VERSION = "v12";
 const CREDIT_MAX = 50; // troco máximo que pode virar crédito
 const STAGE = { aguardando: "⏳ Aguardando pagamento do cliente", cliente_pagou: "✅ Cliente diz que pagou", nao_pagou: "⚠️ Cliente não pagou · voltando" };
 const STATUS = { confirmado: "Confirmado", preparando: "Separando", saiu: "Em rota" };
@@ -13,6 +14,10 @@ const STATUS = { confirmado: "Confirmado", preparando: "Separando", saiu: "Em ro
 let auth = load();
 let data = { mine: [], available: [] };
 let tab = "mine";
+let histDays = 1;
+let hist = null; // { days, orders, summary } do período escolhido
+let histState = "idle"; // idle | loading | error
+let tabbar = null;
 let openId = null;
 let known = null;
 let stages = new Map();
@@ -29,8 +34,8 @@ function toast(msg, bad = false) {
   clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add("hidden"), 2800);
 }
 
-async function api(method, body) {
-  const r = await fetch("/api/driver", {
+async function api(method, body, query = "") {
+  const r = await fetch(`/api/driver${query}`, {
     method, cache: "no-store",
     headers: { "Content-Type": "application/json", ...(auth?.token ? { Authorization: `Bearer ${auth.token}` } : {}) },
     body: body ? JSON.stringify(body) : undefined,
@@ -82,7 +87,7 @@ async function login() {
 
 function logout(msg) {
   geoStop();
-  localStorage.removeItem(KEY); auth = null; known = null;
+  localStorage.removeItem(KEY); auth = null; known = null; hist = null; histState = "idle"; tab = "mine"; tabbar?.refresh(true);
   clearInterval(timer); clearInterval(pixTimer); clearInterval(fastTimer); closeSheet(); closeCfg();
   ["home", "detail"].forEach((id) => $(id).classList.add("hidden"));
   $("login").classList.remove("hidden");
@@ -156,6 +161,7 @@ async function refresh() {
     $("meStat").textContent = `${data.deliveredToday} ${data.deliveredToday === 1 ? "entrega feita" : "entregas feitas"} hoje`;
     $("updated").textContent = `Atualizado às ${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} · atualiza sozinho`;
     renderList();
+    if (tab === "history") loadHistory(true);
     if (openId) {
       const o = find(openId);
       if (o) renderDetail(o); else closeDetail();
@@ -168,12 +174,33 @@ async function refresh() {
 function find(id) { return [...data.mine, ...data.available].find((o) => o.id === id); }
 function itemsCount(o) { return o.items.reduce((s, i) => s + i.qty, 0); }
 
-function renderList() {
-  $("cMine").textContent = data.mine.length;
-  $("cAvail").textContent = data.available.length;
-  document.querySelectorAll("[data-tab]").forEach((b) => {
-    b.classList.toggle("on", b.dataset.tab === tab); b.setAttribute("aria-selected", String(b.dataset.tab === tab));
+function setTab(t, days) {
+  tab = t;
+  if (days) histDays = days;
+  tabbar?.close(); tabbar?.refresh();
+  renderList(); window.scrollTo(0, 0);
+  if (t === "history") loadHistory();
+}
+
+function setupTabbar() {
+  if (tabbar) return;
+  const histItem = (label, days) => ({ label, run: () => setTab("history", days), current: () => tab === "history" && histDays === days });
+  tabbar = mountTabbar($("tabbarHost"), {
+    active: () => tab,
+    tabs: [
+      { key: "mine", label: "Minhas", run: () => setTab("mine") },
+      { key: "available", label: "Disponíveis", short: "Livres", run: () => setTab("available") },
+      { key: "history", label: "Histórico", items: [histItem("Hoje", 1), histItem("Últimos 7 dias", 7), histItem("Últimos 30 dias", 30)] },
+    ],
   });
+}
+
+function renderList() {
+  setupTabbar();
+  tabbar.badge("mine", data.mine.length ? String(data.mine.length) : "");
+  tabbar.badge("available", data.available.length ? String(data.available.length) : "");
+  tabbar.refresh();
+  if (tab === "history") return renderHistory();
   const list = tab === "mine" ? data.mine : data.available;
   if (!list.length) {
     $("list").innerHTML = tab === "mine"
@@ -199,7 +226,9 @@ function card(o, available) {
 
 document.addEventListener("click", async (e) => {
   const t = e.target.closest("[data-tab]");
-  if (t) { tab = t.dataset.tab; renderList(); window.scrollTo(0, 0); return; }
+  if (t) { setTab(t.dataset.tab); return; }
+  const ho = e.target.closest("[data-hopen]");
+  if (ho) { openHist(Number(ho.dataset.hopen)); return; }
   const take = e.target.closest("[data-take]");
   if (take) { e.stopPropagation(); return pegar(Number(take.dataset.take), take); }
   const open = e.target.closest("[data-open]");
@@ -208,6 +237,8 @@ document.addEventListener("click", async (e) => {
 document.addEventListener("keydown", (e) => {
   const open = e.target.closest?.("[data-open]");
   if (open && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openDetail(Number(open.dataset.open)); }
+  const ho = e.target.closest?.("[data-hopen]");
+  if (ho && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openHist(Number(ho.dataset.hopen)); }
 });
 
 async function pegar(id, btn) {
@@ -215,7 +246,7 @@ async function pegar(id, btn) {
   try {
     await api("PATCH", { id, action: "pegar" });
     toast(`#${id} é seu 🏍️`);
-    tab = "mine"; await refresh(); openDetail(id);
+    tab = "mine"; tabbar?.refresh(); await refresh(); openDetail(id);
   } catch (error) { toast(error.message, true); refresh(); }
 }
 
@@ -330,7 +361,7 @@ async function entregar(o) {
   try {
     await api("PATCH", { id: o.id, action: "entregue" });
     beep([1319, 1568]); toast(`#${o.id} entregue ✓ Valeu!`);
-    openId = null; await refresh(); closeDetail();
+    openId = null; await refresh(); closeDetail(); showDone(o);
   } catch (error) { toast(error.message, true); $("deliver").disabled = false; refresh(); }
 }
 
@@ -357,6 +388,117 @@ async function saiu(id) {
     toast("Boa entrega! 🏍️"); await refresh();
   } catch (error) { toast(error.message, true); $("go").disabled = false; }
 }
+
+// ---------- histórico ----------
+const METHOD = { dinheiro: "Dinheiro", pix: "Pix", pix_qr: "Pix (QR do app)", pix_online: "Pix pago no app", cartao: "Cartão", credito: "Crédito do app" };
+const hTime = (iso) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+const dayKey = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+function dayLabel(iso) {
+  const d = new Date(iso); const now = new Date(); const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (dayKey(d) === dayKey(now)) return "Hoje";
+  if (dayKey(d) === dayKey(y)) return "Ontem";
+  const t = d.toLocaleDateString("pt-BR", { weekday: "short", day: "numeric", month: "short" }).replace(/\.(?=,|$)/g, "");
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+const PERIOD = { 1: "Hoje", 7: "Últimos 7 dias", 30: "Últimos 30 dias" };
+const hStatus = (h) => (h.status === "entregue" ? { cls: "entregue", text: "Entregue" } : h.notPaid ? { cls: "nao_pagou", text: "Não pagou" } : { cls: "cancelado", text: "Cancelado" });
+function payLine(h) {
+  if (h.status !== "entregue") return h.notPaid ? "Cliente não pagou: o pedido voltou para a loja." : "Pedido cancelado: nada foi cobrado.";
+  if (h.method === "dinheiro") return `Dinheiro · recebeu ${brl(h.received ?? h.total)}`;
+  return METHOD[h.method] || "Pagamento";
+}
+function payExtra(h) {
+  if (h.status !== "entregue" || h.method !== "dinheiro" || !(h.change > 0)) return "";
+  const back = Math.round((h.change - h.changeCredit) * 100) / 100;
+  return [back > 0.004 ? `troco devolvido ${brl(back)}` : "", h.changeCredit > 0 ? `${brl(h.changeCredit)} de troco ficou de crédito no app` : ""].filter(Boolean).join(" · ");
+}
+
+async function loadHistory(silent = false) {
+  const days = histDays;
+  if (!silent || !hist || hist.days !== days) { histState = "loading"; if (tab === "history" && !silent) renderHistory(); }
+  try {
+    const out = await api("GET", null, `?history=${days}`);
+    if (days !== histDays) return; // trocou de período no meio
+    hist = out; histState = "idle";
+  } catch (error) { if (days !== histDays) return; histState = "error"; hist = hist?.days === days ? hist : null; }
+  if (tab === "history" && !openId) renderHistory();
+}
+
+function renderHistory() {
+  const box = $("list");
+  if (!hist || hist.days !== histDays) {
+    box.innerHTML = histState === "error"
+      ? `<div class="empty hist"><b>Não consegui carregar o histórico</b>Confira a internet e tente de novo.<br><br><button class="btn line" data-hretry>Tentar de novo</button></div>`
+      : `<div class="empty hist muted">Carregando o histórico…</div>`;
+    return;
+  }
+  const s = hist.summary; const o = hist.orders;
+  const sum = `<section class="hsum" aria-label="Resumo">
+    <div class="hsum-h"><b>${PERIOD[histDays]}</b></div>
+    <div class="hsum-n">${s.count}<small>${s.count === 1 ? "entrega feita" : "entregas feitas"}</small></div>
+    <div class="hsum-g"><div><span>Dinheiro</span><b>${brl(s.cash)}</b></div><div><span>Pix</span><b>${brl(s.pix)}</b></div><div><span>Cartão</span><b>${brl(s.card)}</b></div></div>
+    <div class="hsum-fee"><span>Taxas de entrega</span><b>${brl(s.fees)}</b></div>
+    ${s.credit > 0 || s.online > 0 || s.cancelled > 0 ? `<p class="hsum-note">${[s.credit > 0 ? `O dinheiro inclui ${brl(s.credit)} de troco que ficou de crédito no app do cliente.` : "", s.online > 0 ? `${brl(s.online)} foram pagos direto no app (não passam pela sua mão).` : "", s.cancelled > 0 ? `${s.cancelled} ${s.cancelled === 1 ? "pedido cancelado/não pago fora" : "pedidos cancelados/não pagos fora"} da conta.` : ""].filter(Boolean).join(" ")}</p>` : ""}
+  </section>`;
+  if (!o.length) { box.innerHTML = `${sum}<div class="empty hist"><b>Nenhuma entrega ${histDays === 1 ? "hoje" : "nesse período"}</b>Quando você finalizar uma entrega, ela aparece aqui.</div>`; return; }
+  let html = sum; let last = "";
+  const perDay = new Map(); o.forEach((h) => { const k = dayLabel(h.at); perDay.set(k, (perDay.get(k) || 0) + (h.status === "entregue" ? 1 : 0)); });
+  for (const h of o) {
+    const k = dayLabel(h.at);
+    if (k !== last) { html += `<div class="hday"><span>${esc(k)}</span><em>${perDay.get(k)} ${perDay.get(k) === 1 ? "entrega" : "entregas"}</em></div>`; last = k; }
+    html += histCard(h);
+  }
+  box.innerHTML = html;
+}
+
+function histCard(h) {
+  const st = hStatus(h); const extra = payExtra(h);
+  return `<article class="job hjob ${h.status === "entregue" ? "" : "off"}" data-hopen="${h.id}" role="button" tabindex="0" aria-label="Abrir pedido ${h.id}">
+    <div class="top"><span class="id">#${h.id} · <span class="t">${hTime(h.at)}</span></span><span class="st ${st.cls}">${st.text}</span></div>
+    <h3>${esc(h.bairro)}</h3>
+    <div class="addr">${esc(h.street)}${h.number ? `, ${esc(h.number)}` : ""}</div>
+    <div class="meta">${esc(h.firstName)} · ${h.qty} alfajor${h.qty === 1 ? "" : "es"} · ${brl(h.total)}</div>
+    <div class="hpay">${esc(payLine(h))}${extra ? `<small>${esc(extra)}</small>` : ""}</div>
+    ${h.status === "entregue" ? `<div class="hfee">Taxa de entrega: <b>${brl(h.fee)}</b></div>` : ""}
+  </article>`;
+}
+
+function openHist(id) {
+  const h = hist?.orders.find((x) => x.id === id); if (!h) return;
+  const st = hStatus(h); const extra = payExtra(h);
+  $("home").classList.add("hidden"); $("detail").classList.remove("hidden");
+  const rows = [
+    ["Pedido", `#${h.id}`], [h.status === "entregue" ? "Entregue às" : "Encerrado às", `${esc(dayLabel(h.at))}, ${hTime(h.at)}`],
+    ["Cliente", esc(h.firstName)], ["Itens", `${h.qty} alfajor${h.qty === 1 ? "" : "es"}`], ["Total do pedido", brl(h.total)],
+    ...(h.status === "entregue" ? [["Taxa de entrega", brl(h.fee)], ["Pagamento", esc(METHOD[h.method] || "—")],
+      ...(h.method === "dinheiro" ? [["Você recebeu", brl(h.received ?? h.total)]] : []),
+      ...(h.method === "dinheiro" && h.change > 0 ? [["Troco", brl(h.change)]] : []),
+      ...(h.changeCredit > 0 ? [["Troco como crédito", brl(h.changeCredit)]] : [])] : []),
+  ];
+  $("detail").innerHTML = `
+    <header class="dhdr"><button class="back" id="back" aria-label="Voltar">←</button><b>Pedido #${h.id}</b><span class="st ${st.cls}">${st.text}</span></header>
+    <div class="dbody">
+      <div class="box"><h2>${esc(h.bairro)}</h2><div class="addr">${esc(h.street)}${h.number ? `, ${esc(h.number)}` : ""}</div></div>
+      <div class="collect ${h.status === "entregue" ? "pago" : ""}" style="margin:0;font-size:16px">${esc(payLine(h))}${extra ? `<br><small style="font-weight:600">${esc(extra)}</small>` : ""}</div>
+      <div class="box"><p class="label">Resumo</p>
+        ${rows.map(([k, v]) => `<div class="sum hrow"><span>${k}</span><b>${v}</b></div>`).join("")}</div>
+      <p class="muted" style="text-align:center;font-size:12.5px;margin:0">Só para consulta.</p>
+    </div>`;
+  $("back").onclick = closeDetail;
+  window.scrollTo(0, 0);
+}
+
+// Depois de entregar: confirmação e atalho para o histórico.
+function showDone(o) {
+  $("sheet").classList.remove("hidden");
+  $("sheetIn").innerHTML = `<div class="done-ico" aria-hidden="true">✓</div>
+    <h3 id="sheetTitle" style="text-align:center">Entrega concluída!</h3>
+    <p class="done-sum">Pedido <b>#${o.id}</b> · ${esc(o.customer.bairro)}<br>Total <b>${brl(o.total)}</b> · taxa de entrega <b>${brl(o.fee)}</b></p>
+    <button class="btn" id="toHist">Ver no Histórico</button><button class="link" id="doneBack">Continuar</button>`;
+  $("toHist").onclick = () => { closeSheet(); setTab("history", 1); };
+  $("doneBack").onclick = closeSheet;
+}
+document.addEventListener("click", (e) => { if (e.target.closest("[data-hretry]")) loadHistory(); });
 
 // ---------- cobrar e finalizar ----------
 function closeSheet() { clearInterval(pixTimer); $("sheet").classList.add("hidden"); }
@@ -521,7 +663,7 @@ async function finish(o, collected, changeCredit = 0) {
     closeSheet();
     beep([1319, 1568]);
     if (paid) {
-      toast(`#${o.id} entregue ✓ Valeu!`); openId = null; await refresh(); closeDetail(); return;
+      toast(`#${o.id} entregue ✓ Valeu!`); openId = null; await refresh(); closeDetail(); showDone(o); return;
     }
     toast(changeCredit > 0 ? `Pagamento confirmado ✓ ${brl(changeCredit)} ficou de crédito do cliente 💰` : "Pagamento confirmado ✓ Agora entregue o pedido");
     await refresh();

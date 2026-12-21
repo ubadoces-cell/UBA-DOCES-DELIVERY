@@ -90,6 +90,65 @@ async function list(req, res, sql) {
   });
 }
 
+// ---------- histórico do entregador ----------
+const FORTALEZA_OFFSET = 3 * 3600 * 1000; // UTC-3 fixo (sem horário de verão)
+const DAY = 24 * 3600 * 1000;
+export function historySince(days, now = Date.now()) {
+  const n = Math.min(31, Math.max(1, Math.trunc(Number(days)) || 1));
+  const midnight = Math.floor((now - FORTALEZA_OFFSET) / DAY) * DAY + FORTALEZA_OFFSET; // meia-noite de hoje em Fortaleza, em UTC
+  return { days: n, since: new Date(midnight - (n - 1) * DAY) };
+}
+const money = (n) => Math.round(Number(n || 0) * 100) / 100;
+// Só o necessário para a tela de histórico (nada de telefone, itens, Pix ou endereço completo do cliente).
+export function historyRow(r) {
+  const c = r.customer || {};
+  const col = r.collected || null;
+  const total = Number(r.total);
+  const changeCredit = Number(r.change_credit) || 0;
+  const delivered = r.status === "entregue";
+  const doneAt = (Array.isArray(r.history) ? [...r.history].reverse().find((h) => h?.status === r.status)?.at : null) || r.updated_at;
+  return {
+    id: r.id,
+    status: r.status,
+    notPaid: r.pay_stage === "nao_pagou",
+    at: new Date(doneAt).toISOString(),
+    bairro: c.bairro || "",
+    street: c.street || "",
+    number: c.number || "",
+    firstName: String(c.name || "").trim().split(/\s+/)[0] || "",
+    total: money(total),
+    fee: money(r.fee),
+    qty: Array.isArray(r.items) ? r.items.reduce((s, i) => s + (Number(i.qty) || 0), 0) : 0,
+    method: delivered ? (col?.method || r.payment?.method || null) : null,
+    received: col ? money(col.amount) : null,
+    change: col?.method === "dinheiro" ? Math.max(0, money(col.amount - total)) : 0,
+    changeCredit: money(changeCredit),
+  };
+}
+export function historySummary(rows) {
+  const s = { count: 0, cancelled: 0, cash: 0, pix: 0, card: 0, online: 0, credit: 0, fees: 0 };
+  for (const r of rows) {
+    if (r.status !== "entregue") { s.cancelled += 1; continue; }
+    s.count += 1; s.fees += r.fee;
+    if (r.method === "dinheiro") { s.cash += r.total + r.changeCredit; s.credit += r.changeCredit; }
+    else if (r.method === "pix" || r.method === "pix_qr") s.pix += r.total;
+    else if (r.method === "cartao") s.card += r.total;
+    else s.online += r.total;
+  }
+  for (const k of ["cash", "pix", "card", "online", "credit", "fees"]) s[k] = money(s[k]);
+  return s;
+}
+
+async function history(req, res, sql) {
+  const { driver } = await currentDriver(req, sql);
+  const { days, since } = historySince(req.query?.history);
+  const rows = await sql.query(`SELECT * FROM delivery_orders
+    WHERE driver_id = $1 AND status IN ('entregue','cancelado') AND updated_at >= $2
+    ORDER BY updated_at DESC LIMIT 500`, [driver.id, since.toISOString()]);
+  const orders = rows.map(historyRow);
+  return res.status(200).json({ driver: { id: driver.id, name: driver.name }, days, since: since.toISOString(), orders, summary: historySummary(orders) });
+}
+
 async function act(req, res, sql) {
   const { driver } = await currentDriver(req, sql);
   const body = readBody(req);
@@ -182,6 +241,7 @@ export default async function handler(req, res) {
     const sql = database();
     await ensureSchema(sql);
     if (req.method === "POST") return await login(req, res, sql);
+    if (req.method === "GET" && req.query?.history !== undefined) return await history(req, res, sql);
     if (req.method === "GET") return await list(req, res, sql);
     if (req.method === "PATCH") return await act(req, res, sql);
     throw httpError(405, "Método não permitido.");
