@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { database, ensureSchema } from "../server/database.js";
 import { fail, httpError, readBody } from "../server/http.js";
 import { refreshPix } from "../server/pix.js";
+import { loadSettings } from "../server/settings.js";
 import { needsCharge, setPayStage } from "../server/orders.js";
 
 export default async function handler(req, res) {
@@ -26,7 +27,11 @@ export default async function handler(req, res) {
       if (row.pay_stage === "aguardando") row = (await setPayStage(sql, id, "cliente_pagou", ["aguardando"])) || row;
     } else row = await refreshPix(sql, row, 8);
     const pix = row.pix ? { status: row.pix.status, payload: row.pix.payload, image: row.pix.image, value: row.pix.value } : null;
+    // Pix da loja: só neste momento, com o entregador na porta e o pagamento ainda em aberto.
+    const atDoor = row.status === "saiu" && row.arrived_at && ["aguardando", "cliente_pagou"].includes(row.pay_stage) && needsCharge(row);
+    const storePix = atDoor ? (await loadSettings(sql)).settings.pixKey : "";
     return res.status(200).json({
+      storePix,
       pix,
       id: row.id, status: row.status, items: row.items, subtotal: Number(row.subtotal), fee: Number(row.fee),
       total: Number(row.total), creditUsed: Number(row.credit_used) || 0, changeCredit: Number(row.change_credit) || 0, payment: row.payment, history: row.history, createdAt: row.created_at,

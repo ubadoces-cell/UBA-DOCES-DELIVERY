@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@1,500;1,600&family=Montserrat:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css?v=21">
+  <link rel="stylesheet" href="/style.css?v=22">
 </head>
 <body>
   <div class="app" id="app">
@@ -198,6 +198,17 @@
     <p class="info-notice" id="infoNotice" hidden></p>
     <div class="hours" id="hours"></div>
     <button class="btn-ghost" type="button" data-close-info>Fechar</button>
+  </section>
+
+  <!-- GPS em outro bairro: o cliente confere antes de enviar -->
+  <div class="scrim" id="geoScrim" hidden></div>
+  <section class="sheet info-sheet geo-sheet" id="sheet-geo" role="dialog" aria-modal="true" aria-labelledby="bairroTitle" hidden>
+    <div class="grab"><i></i></div>
+    <button class="sheet-x" type="button" id="geoX" aria-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>
+    <h2 id="bairroTitle">Confira o seu bairro</h2>
+    <p id="bairroText"></p>
+    <button class="btn-y big" type="button" id="geoSwap"></button>
+    <button class="btn-ghost" type="button" id="geoKeep"></button>
   </section>
 
   <div class="scrim" id="instScrim" hidden></div>
@@ -464,6 +475,6 @@
   <button type="button" class="arrive-pill" id="arrivePill" hidden><span class="ap-moto" aria-hidden="true">🛵</span><span class="ap-txt"><b>Entregador chegou</b><small>toque para pagar</small></span><svg class="ap-clock" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path class="ap-hand" d="M12 12V6.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M12 12l3.4 2" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>
 
   <div class="toast-wrap" id="toasts" aria-live="polite"></div>
-  <script type="module" src="/app.js?v=23"></script>
+  <script type="module" src="/app.js?v=24"></script>
 </body>
 </html>

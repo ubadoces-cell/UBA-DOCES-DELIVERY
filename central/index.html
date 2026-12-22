@@ -113,8 +113,9 @@
           <h2>Contato</h2>
           <label for="c-wa">WhatsApp que recebe os pedidos</label>
           <input id="c-wa" inputmode="tel" placeholder="(88) 9 9999-9999">
-          <label for="c-pix">Chave Pix da loja</label>
-          <input id="c-pix" maxlength="120" placeholder="Para Pix na entrega">
+          <label for="c-pix">Pix da loja (chave ou copia e cola)</label>
+          <input id="c-pix" maxlength="500" placeholder="Para Pix na entrega">
+          <p class="hint">O cliente só vê o Pix quando o entregador toca em Cheguei.</p>
           <label for="c-notice">Aviso no topo do site</label>
           <input id="c-notice" maxlength="200" placeholder="Ex.: Hoje a entrega pode atrasar por causa da chuva">
           <p class="hint">Deixe vazio para não mostrar aviso.</p>
@@ -207,6 +208,6 @@
   </div>
 
   <div id="printArea" class="print-only"></div>
-  <script type="module" src="/central.js?v=17"></script>
+  <script type="module" src="/central.js?v=18"></script>
 </body>
 </html>

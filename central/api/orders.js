@@ -7,7 +7,7 @@ import { attachPix, refreshPix } from "../server/pix.js";
 import { asaasEnabled } from "../server/asaas.js";
 import { hasPriorOrder, needsCharge, publicRow, setPayStage, setStatus } from "../server/orders.js";
 import { addChangeCredit, checkChangeCredit, creditBalance, spendCredit } from "../server/credits.js";
-import { geoCheck } from "../server/geocheck.js";
+import { bairroSuggestion, geoCheck } from "../server/geocheck.js";
 import { listDriverLocations } from "../server/locations.js";
 
 async function create(req, res, sql) {
@@ -22,7 +22,16 @@ async function create(req, res, sql) {
   const { errors, order } = buildOrder(settings, body, { pixOnline: asaasEnabled(), firstOrder, credit });
   if (errors.length) return res.status(422).json({ error: errors[0], errors });
   // Confere sozinho se o GPS do cliente bate com o endereço digitado.
-  if (order.customer.location) order.customer.location.check = await geoCheck(order.customer);
+  if (order.customer.location) {
+    const check = await geoCheck(order.customer);
+    // GPS em bairro com taxa maior: pergunta ao cliente uma vez. Se ele garantir o bairro, o pedido segue com aviso na Central.
+    const suggest = order.promo ? null : bairroSuggestion(settings, order.customer, check);
+    if (suggest && body.bairroAsk === true && body.bairroOk !== true) {
+      return res.status(409).json({ error: `Sua localização aparece no bairro ${suggest.bairro}. Confira o bairro.`, suggest });
+    }
+    if (suggest) check.suggest = { ...suggest, confirmed: body.bairroOk === true };
+    order.customer.location.check = check;
+  }
   const token = randomBytes(12).toString("base64url");
   const rows = await sql.query(`INSERT INTO delivery_orders(token,customer,items,subtotal,fee,total,payment,notes,history,promo,credit_used)
     VALUES($1,$2::jsonb,$3::jsonb,$4,$5,$6,$7::jsonb,$8,$9::jsonb,$10,$11) RETURNING id, created_at`, [

@@ -1,7 +1,7 @@
 import { mountTabbar } from "/tabbar.js?v=1";
 import {
-  DAY_NAMES, DEFAULT_SETTINGS, bairroMin, brl, buildOrder, cleanLocation, feeFor, findBairro, mapsUrl, normalizeSettings, paymentOptions, paymentText, phoneKey, storeStatus, whatsappText, PROMO_FIRST, CREDIT_MAX_CHANGE,
-} from "/shared/store.js?v=12";
+  DAY_NAMES, DEFAULT_SETTINGS, bairroMin, brl, buildOrder, cleanLocation, feeFor, findBairro, mapsUrl, normalizeSettings, paymentOptions, paymentText, phoneKey, storeStatus, whatsappText, PROMO_FIRST, CREDIT_MAX_CHANGE, isPixCode,
+} from "/shared/store.js?v=14";
 
 // ---------- utilidades ----------
 const $ = (id) => document.getElementById(id);
@@ -824,6 +824,8 @@ function readForm() {
       changeVia: f.get("changeVia"),
       changeKey: f.get("changeKey"),
     },
+    bairroAsk: true,
+    ...(bairroSure === geoSpot() ? { bairroOk: true } : {}),
     notes: [String(f.get("notes") || "").trim(), ...itemNotes].filter(Boolean).join(" | "),
   };
 }
@@ -833,6 +835,30 @@ function renderAddr() {
   $("addrText").innerHTML = `<b>${esc(c.street)}, ${esc(c.number)}</b>${esc(c.bairro)}${c.complement ? ` · ${esc(c.complement)}` : ""}<br>${esc(c.name)}${c.location ? '<br><span class="addr-geo">📍 Localização marcada</span>' : ""}`;
 }
 $("noteToggle").addEventListener("click", () => { $("noteBox").hidden = false; $("noteToggle").hidden = true; $("f-notes").focus(); });
+
+// O GPS caiu em outro bairro (taxa maior): o cliente troca ou garante que o bairro dele está certo.
+let geoSuggest = null;
+let bairroSure = ""; // bairro + ponto do GPS que o cliente já garantiu
+const geoSpot = () => `${bairroValue()}|${myLoc?.lat}|${myLoc?.lng}`;
+const closeGeo = () => hideSheet($("sheet-geo"), $("geoScrim"));
+function askBairro(s) {
+  geoSuggest = s;
+  const mine = bairroValue();
+  $("bairroText").innerHTML = s.active
+    ? `Você escolheu <b>${esc(mine)}</b>, mas a sua localização aparece no bairro <b>${esc(s.bairro)}</b>, com entrega de <b>${brl(s.fee)}</b>.`
+    : `Você escolheu <b>${esc(mine)}</b>, mas a sua localização aparece no bairro <b>${esc(s.bairro)}</b>, onde ainda não entregamos.`;
+  $("geoSwap").hidden = !s.active;
+  $("geoSwap").textContent = `Mudar para ${s.bairro}`;
+  $("geoKeep").textContent = `Meu bairro é ${mine} mesmo`;
+  showSheet($("sheet-geo"), $("geoScrim"));
+}
+$("geoX").addEventListener("click", closeGeo);
+$("geoScrim").addEventListener("dblclick", closeGeo);
+$("geoSwap").addEventListener("click", () => {
+  $("f-bairro").value = geoSuggest.bairro; syncBairro(); saveMe(true); closeGeo(); renderFlow();
+  toast("Bairro trocado. Confira o total e envie.");
+});
+$("geoKeep").addEventListener("click", () => { bairroSure = geoSpot(); closeGeo(); submit(); });
 
 async function submit() {
   if (!myLoc) { skippedEntrega = false; goStep(2, true); showErr("Toque em Marcar minha localização. É com ela que o entregador chega até você.", "geoBox"); return; }
@@ -849,6 +875,7 @@ async function submit() {
     const r = await fetch("/api/orders", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
     const data = await r.json().catch(() => ({}));
     if (r.status === 503) throw Object.assign(new Error("offline"), { offline: true });
+    if (r.status === 409 && data.suggest) { askBairro(data.suggest); return; }
     if (!r.ok) throw new Error(data.error || "Não deu pra enviar agora. Tente de novo.");
     const entry = { id: data.id, token: data.token, order: data.order, at: data.createdAt, pix: data.pix, status: "novo" };
     history = [entry, ...history.filter((h) => h.id !== entry.id)].slice(0, 20);
@@ -942,7 +969,7 @@ async function track(entry) {
     if (!r.ok) return null;
     const d = await r.json();
     entry.status = d.status; if (d.pix) entry.pix = d.pix;
-    entry.payStage = d.payStage || null; entry.arrivedAt = d.arrivedAt || null; entry.srv = { total: d.total, payment: d.payment };
+    entry.payStage = d.payStage || null; entry.arrivedAt = d.arrivedAt || null; entry.srv = { total: d.total, payment: d.payment, pix: d.storePix || "" };
     save(HIST_KEY, history);
     return d;
   } catch { return null; }
@@ -1051,10 +1078,11 @@ function arriveBody(h, pre = "arrive") {
   let how = "";
   if (p.method === "pix" || p.method === "pix_online") {
     const code = p.method === "pix_online" && h.pix?.payload ? h.pix.payload : "";
-    const key = code || settings.pixKey;
-    how = `<div class="ah-title">Pague no Pix</div>${key ? `<div class="ah-key" id="arriveKey">${esc(code ? "Código Pix copia e cola" : key)}</div>
-      ${!code && settings.pixName ? `<div class="ah-sub">${esc(settings.pixName)}</div>` : ""}
-      <button type="button" class="btn-ghost ah-copy" id="${pre}Copy">${code ? "Copiar código Pix" : "Copiar chave"}</button>` : `<div class="ah-sub">Peça a chave Pix ao entregador.</div>`}`;
+    const key = code || h.srv.pix || "";
+    const paste = isPixCode(key);
+    how = `<div class="ah-title">Pague no Pix</div>${key ? `<div class="ah-key" id="arriveKey">${esc(paste ? "Pix copia e cola" : key)}</div>
+      ${paste ? `<div class="ah-sub">Copie, abra o app do seu banco e cole em <b>Pix copia e cola</b>.${code ? "" : ` Se o banco pedir o valor, digite <b>${money(total)}</b>.`}</div>` : settings.pixName ? `<div class="ah-sub">${esc(settings.pixName)}</div>` : ""}
+      <button type="button" class="btn-ghost ah-copy" id="${pre}Copy">${paste ? "Copiar código Pix" : "Copiar chave"}</button>` : `<div class="ah-sub">Peça a chave Pix ao entregador.</div>`}`;
     arriveBody.copyText = key || "";
   } else if (p.method === "cartao") {
     how = `<div class="ah-title">Pague na maquininha do entregador</div><div class="ah-sub">Débito ou crédito, ele leva a maquininha.</div>`;
@@ -1064,6 +1092,11 @@ function arriveBody(h, pre = "arrive") {
     how = `<div class="ah-title">Tenha ${money(total)} em mãos</div>
       ${p.changeFor > 0 ? `<div class="ah-sub">Você pediu troco para ${money(p.changeFor)} · troco de ${money(troco)}${p.changeVia === "credito" ? `<br>💰 Esse troco fica de crédito no app para o próximo pedido.` : p.changeVia === "pix" ? "<br>O troco vai por Pix." : ""}</div>` : `<div class="ah-sub">Sem troco: o valor certinho.</div>`}`;
     arriveBody.copyText = "";
+  }
+  // Combinou dinheiro ou cartão e na hora prefere Pix: o mesmo código fica à mão.
+  if (!["pix", "pix_online"].includes(p.method) && h.srv.pix) {
+    how += `<button type="button" class="btn-ghost ah-copy" id="${pre}Copy">Prefiro pagar no Pix · copiar</button>`;
+    arriveBody.copyText = h.srv.pix;
   }
   $(pre + "How").innerHTML = how;
   $(pre + "Paid").hidden = said;

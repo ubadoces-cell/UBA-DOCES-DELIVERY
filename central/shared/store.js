@@ -132,9 +132,10 @@ export function normalizeSettings(raw) {
     .filter((m) => m.id && !seen.has(m.id) && seen.add(m.id) && groupIds.has(m.group) && m.price > 0)
     .slice(0, 100);
   // Entradas antigas ({ bairro, fee }) viram mínimo 0 e ativo.
+  // Regra do CHICABA: bairro sem valor de taxa fica desativado até ganhar um preço.
   const feeKeys = new Set();
   const fees = (Array.isArray(s.fees) ? s.fees : d.fees)
-    .map((f) => ({ bairro: text(f?.bairro, 60), fee: money(f?.fee, 0), min: money(f?.min, 0), active: f?.active !== false }))
+    .map((f) => ({ bairro: text(f?.bairro, 60), fee: money(f?.fee, 0), min: money(f?.min, 0), active: f?.active !== false && money(f?.fee, 0) > 0 }))
     .filter((f) => f.bairro && !feeKeys.has(bairroKey(f.bairro)) && feeKeys.add(bairroKey(f.bairro)))
     .slice(0, 200);
   const driverIds = new Set();
@@ -158,7 +159,7 @@ export function normalizeSettings(raw) {
     .slice(0, 30);
   return {
     whatsapp: String(s.whatsapp ?? d.whatsapp).replace(/\D/g, "").slice(0, 15),
-    pixKey: text(s.pixKey ?? d.pixKey, 120),
+    pixKey: text(s.pixKey ?? d.pixKey, 500),
     pixName: text(s.pixName ?? d.pixName, 60),
     mode: ["auto", "aberto", "fechado"].includes(s.mode) ? s.mode : d.mode,
     notice: text(s.notice ?? d.notice, 200),
@@ -179,8 +180,9 @@ export function normalizeSettings(raw) {
 }
 
 // Configuração que pode ir para o navegador de qualquer um: entregadores sem PIN.
+// O Pix da loja também não vai: o cliente só recebe quando o entregador chega (api/track.js).
 export function publicSettings(settings) {
-  return { ...settings, drivers: (settings.drivers || []).map(({ id, name }) => ({ id, name })) };
+  return { ...settings, pixKey: "", drivers: (settings.drivers || []).map(({ id, name }) => ({ id, name })) };
 }
 
 // Etapas do pagamento quando o entregador chega (pay_stage). Texto curto para Central e cliente.
@@ -402,6 +404,8 @@ export function buildOrder(settings, input, { pixOnline = false, firstOrder = fa
   };
 }
 
+// "Pix copia e cola" (código comprido) ou uma chave comum?
+export const isPixCode = (key) => /^000201/.test(String(key || ""));
 export const brl = (n) => `R$ ${Number(n || 0).toFixed(2).replace(".", ",")}`;
 export const PAY_LABEL = { pix_online: "Pix pelo site", pix: "Pix na entrega", dinheiro: "Dinheiro", cartao: "Cartão na maquininha", credito: "Crédito do app" };
 

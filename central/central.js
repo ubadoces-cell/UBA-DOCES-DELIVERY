@@ -1,4 +1,4 @@
-import { DAY_NAMES, FEES_CITY, PAY_STAGE_TEXT, TIME_ZONE, bairroKey, brl, collectInfo, mapsUrl, normalizeSettings, paymentText, storeStatus } from "/shared/store.js?v=9";
+import { DAY_NAMES, FEES_CITY, PAY_STAGE_TEXT, TIME_ZONE, bairroKey, brl, collectInfo, mapsUrl, normalizeSettings, paymentText, storeStatus } from "/shared/store.js?v=11";
 import { mountTabbar } from "/tabbar.js?v=2";
 import { MAP_CENTER, googleMapsLink, initials, mapDrivers, mapOrders, sinceText } from "/map-utils.js?v=1";
 
@@ -223,6 +223,7 @@ function geoInfo(c) {
   if (!l) return { ok: false, text: "Sem localização fixa: confirme o local no WhatsApp" };
   const k = l.check || {};
   const onde = [k.gpsStreet, k.gpsBairro].filter(Boolean).join(", ");
+  if (k.suggest) return { ok: false, text: `GPS no bairro ${k.suggest.bairro} (${k.suggest.active ? `taxa ${brl(k.suggest.fee)}` : "sem entrega"}), mas o cliente ${k.suggest.confirmed ? "garantiu que é" : "escolheu"} ${c.bairro}. Confirme antes de enviar` };
   if (k.status === "confere") return { ok: true, text: "GPS confere com o endereço" };
   if (k.status === "bairro_confere") return { ok: true, text: `GPS no mesmo bairro${k.gpsBairro ? ` (${k.gpsBairro})` : ""}` };
   if (k.status === "rua_diferente") return { ok: false, text: `GPS em outra rua${onde ? `: ${onde}` : ""}. Confirme com o cliente` };
@@ -721,6 +722,7 @@ function feesChanged() {
   const ok = $("ok-taxas"); ok.textContent = "Alterações não salvas"; ok.classList.remove("bad"); ok.classList.add("pending");
 }
 function setActive(i, active) {
+  if (active && !(feeDraft[i].fee > 0)) { toast(`Coloque a taxa de ${feeDraft[i].bairro} antes de ativar.`, true); return; }
   feeDraft[i].active = active;
   const card = $("txGrid").querySelector(`.bcard[data-i="${i}"]`);
   card.classList.toggle("off", !active);
@@ -740,8 +742,8 @@ $("view-taxas").addEventListener("click", (e) => {
   }
   if (e.target.closest("#txAllOn, #txAllOff")) {
     const active = Boolean(e.target.closest("#txAllOn"));
-    feeDraft.forEach((f) => { f.active = active; }); drawFees(); feesChanged();
-    toast(active ? "Todos os bairros ativos" : "Todos os bairros inativos");
+    feeDraft.forEach((f) => { f.active = active && f.fee > 0; }); drawFees(); feesChanged();
+    toast(active ? "Bairros com taxa ativos" : "Todos os bairros inativos");
     return;
   }
   if (e.target.closest("#txSameGo")) {

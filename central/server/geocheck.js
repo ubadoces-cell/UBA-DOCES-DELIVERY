@@ -1,6 +1,8 @@
 // Confere o ponto do GPS do cliente com o endereço que ele digitou.
 // Usa o mapa aberto (OpenStreetMap / Nominatim) para descobrir a rua e o bairro do ponto.
 
+import { feeFor, findBairro } from "../shared/store.js";
+
 const norm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
   .replace(/\b(rua|r|avenida|av|travessa|tv|trav|alameda|al|rodovia|rod|estrada|praca|pca|vila|conjunto|cj|loteamento|bairro|sitio|de|da|do|das|dos|e)\b\.?/g, " ")
   .replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
@@ -14,6 +16,21 @@ export function similar(a, b) {
   if (!A.size || !B.size) return false;
   let hit = 0; for (const w of A) if (B.has(w)) hit++;
   return hit / Math.min(A.size, B.size) >= 0.6;
+}
+
+// O GPS caiu em outro bairro da lista, com taxa maior (ou onde não entregamos)? Devolve qual, para perguntar ao cliente.
+// GPS impreciso, bairro que o mapa não sabe ou taxa igual/menor: não pergunta nada.
+export function bairroSuggestion(settings, customer, check) {
+  const found = check?.gpsBairro;
+  if (!found || similar(found, customer.bairro)) return null;
+  if (check.gpsCity && !similar(check.gpsCity, "Limoeiro do Norte")) return null;
+  if ((customer.location?.acc || 0) > 150) return null;
+  const listed = findBairro(settings, found) || (settings.fees || []).find((f) => norm(f.bairro) && norm(f.bairro) === norm(found));
+  if (!listed) return null;
+  const fee = feeFor(settings, listed.bairro);
+  const chosen = feeFor(settings, customer.bairro) || 0;
+  if (fee !== null && fee <= chosen) return null;
+  return { bairro: listed.bairro, fee, active: fee !== null };
 }
 
 // Decide o resultado a partir do endereço que o mapa devolveu.

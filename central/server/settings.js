@@ -10,11 +10,17 @@ export function withDefaultFees(data) {
   return data;
 }
 
-// WhatsApp da loja (informado pelo CHICABA). Só entra enquanto o campo da Central estiver vazio.
+// WhatsApp e Pix da loja (informados pelo CHICABA). Só entram enquanto o campo da Central estiver vazio.
 export const STORE_WHATSAPP = "5588996287417";
+export const STORE_PIX = "00020101021126950014BR.GOV.BCB.PIX2573pix-qr.mercadopago.com/instore/ol/v2/A7VnaZWgNHTbjwOxK93H00DRaJSA0F0Drd1s5204000053039865802BR5925WILKER DAVID MAIA DE SOUZ6009SAO PAULO62080504mpis63047346";
 export function withStoreDefaults(data) {
   const d = withDefaultFees(data);
-  return d && typeof d === "object" && !String(d.whatsapp || "").replace(/\D/g, "") ? { ...d, whatsapp: STORE_WHATSAPP } : d;
+  if (!d || typeof d !== "object") return d;
+  return {
+    ...d,
+    whatsapp: String(d.whatsapp || "").replace(/\D/g, "") ? d.whatsapp : STORE_WHATSAPP,
+    pixKey: String(d.pixKey || "").trim() || STORE_PIX,
+  };
 }
 
 export async function loadSettings(sql) {

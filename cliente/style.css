@@ -884,3 +884,9 @@ html:not([data-tema="escuro"]) .ubt-item.is-lensed{color:#fff}
 html:not([data-tema="escuro"]) .ubt-arrastando .ubt-item:not(.is-lensed){color:rgba(74,63,102,.7)}
 html:not([data-tema="escuro"]) .ubt.ubt-kbd .ubt-item:not(.is-lensed){color:rgba(74,63,102,.7)}
 html:not([data-tema="escuro"]) .ubt-item:focus-visible{box-shadow:0 0 0 2px rgba(90,43,196,.6)}
+
+/* GPS em outro bairro */
+.geo-sheet h2{padding-right:44px}
+.geo-sheet p{margin:0 0 16px;font-size:15px;line-height:1.5}
+.geo-sheet [hidden]{display:none}
+html[data-tema="escuro"] .btn-ghost{color:#d9ccff}

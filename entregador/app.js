@@ -6,7 +6,7 @@ const brl = (n) => `R$ ${Number(n || 0).toFixed(2).replace(".", ",")}`;
 const KEY = "uba-entregador";
 const SOUND_KEY = "uba-entregador-som";
 const GEO_KEY = "uba-entregador-local";
-const APP_VERSION = "v14";
+const APP_VERSION = "v15";
 const CREDIT_MAX = 50; // troco máximo que pode virar crédito
 const STAGE = { aguardando: "⏳ Aguardando pagamento do cliente", cliente_pagou: "✅ Cliente diz que pagou", nao_pagou: "⚠️ Cliente não pagou · voltando" };
 const STATUS = { confirmado: "Confirmado", preparando: "Separando", saiu: "Em rota" };
@@ -616,13 +616,13 @@ async function renderPix(o, switched = false) {
   }
   // Sem Pix automático: chave da loja e confirmação na mão.
   $("sheetIn").innerHTML = `${head}
-    <p class="hint">Peça para o cliente fazer o Pix para a chave da UBA${data.storePixKey ? `:<br><b style="font-size:18px;color:var(--text)">${esc(data.storePixKey)}</b>` : "."}<br>Confira o comprovante antes de confirmar.</p>
-    ${data.storePixKey ? `<button class="btn line" id="copy">Copiar chave Pix</button>` : ""}
+    <p class="hint">Peça para o cliente fazer o Pix para a UBA${/^000201/.test(data.storePixKey || "") ? ". O código aparece no celular dele agora." : data.storePixKey ? `:<br><b style="font-size:18px;color:var(--text)">${esc(data.storePixKey)}</b>` : "."}<br>Confira o comprovante antes de confirmar.</p>
+    ${data.storePixKey ? `<button class="btn line" id="copy">Copiar Pix da loja</button>` : ""}
     <button class="btn ok" id="done">Cliente pagou no Pix · Confirmar ✓</button>
     ${switched ? "" : otherMethods("pix")}
     <button class="link" id="cancel">Voltar</button>`;
   if (!switched) bindMethods(o);
-  if ($("copy")) $("copy").onclick = async () => { try { await navigator.clipboard.writeText(data.storePixKey); toast("Chave copiada"); } catch { toast(data.storePixKey); } };
+  if ($("copy")) $("copy").onclick = async () => { try { await navigator.clipboard.writeText(data.storePixKey); toast("Pix copiado"); } catch { toast(data.storePixKey); } };
   $("done").onclick = () => finish(o, { method: "pix", amount: o.total });
   $("cancel").onclick = closeSheet;
 }

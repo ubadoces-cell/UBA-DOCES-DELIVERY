@@ -133,9 +133,9 @@ const pedido = (bairro, qty, extra = {}) => buildOrder(extra.settings || lim, {
   customer: { ...customer, bairro }, items: [{ id: "chocolate_doce", qty }], payment: { method: "pix" },
 });
 
-test("lista padrão: 57 bairros de Limoeiro, todos ativos, com mínimo e taxa", () => {
+test("lista padrão: 57 bairros de Limoeiro, ativos só com taxa, com mínimo e taxa", () => {
   assert.equal(lim.fees.length, 57);
-  assert.ok(lim.fees.every((f) => f.active));
+  assert.ok(lim.fees.every((f) => f.active === (f.fee > 0)));
   const arraial = lim.fees.find((f) => f.bairro === "ARRAIAL");
   assert.deepEqual(arraial, { bairro: "ARRAIAL", fee: 4.99, min: 19.99, active: true });
   assert.ok(lim.fees.some((f) => f.bairro === "BROTALÂNDIA") && lim.fees.some((f) => f.bairro === "BROTOLÂNDIA"));
