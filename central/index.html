@@ -6,15 +6,29 @@
   <title>UBA Delivery Central</title>
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#0b0717">
-  <link rel="icon" href="/assets/img/logo.png">
-  <link rel="apple-touch-icon" href="/assets/img/icon-512.png">
+  <link rel="icon" href="/assets/img/central-192.png">
+  <link rel="apple-touch-icon" href="/assets/img/central-apple.png">
+  <link rel="manifest" href="/manifest.webmanifest?v=1">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="UBA Central">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@1,600&family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css?v=1.9.4">
-  <link rel="stylesheet" href="/style.css?v=17">
+  <link rel="stylesheet" href="/style.css?v=18">
 </head>
 <body>
+  <!-- Abertura: some sozinha (só CSS). Aparece ao abrir o app, não a cada atualização da página. -->
+  <div class="splash" id="splash" aria-hidden="true">
+    <div class="sp-glow"></div>
+    <img class="sp-logo" src="/assets/img/logo.png" alt="">
+    <div class="sp-word"><i>C</i><i>E</i><i>N</i><i>T</i><i>R</i><i>A</i><i>L</i></div>
+    <div class="sp-road"><span class="sp-trail"></span><span class="sp-moto">🛵</span></div>
+    <p>Preparando os pedidos…</p>
+  </div>
+  <script>try{if(sessionStorage.getItem("uba-abertura"))document.getElementById("splash").remove();sessionStorage.setItem("uba-abertura","1")}catch(e){}</script>
   <!-- Entrar -->
   <main class="login hidden" id="login">
     <div class="login-card">
@@ -46,14 +60,22 @@
             <button data-mode="fechado" role="radio">Fechada</button>
           </div>
         </div>
+        <button class="top-inst" id="instTop" type="button" hidden>⬇ Instalar</button>
         <button class="ghost-sm top-out top-cfg" id="openConfig" aria-label="Configurações" title="Configurações">⚙️</button>
         <button class="ghost-sm top-out" id="logout">Sair</button>
+      </div>
+      <!-- Pedido esperando: aparece em qualquer tela até aceitar -->
+      <div class="ring" id="ring" role="alert" hidden>
+        <span class="ring-bell" aria-hidden="true">🛎️</span>
+        <div class="ring-txt"><b id="ringTitle"></b><span id="ringSub"></span></div>
+        <button type="button" class="ring-see" id="ringSee">Ver</button>
+        <button type="button" class="ring-ok" id="ringOk">✓ Aceitar</button>
       </div>
     </header>
 
     <main class="main">
       <div class="soundbar" id="soundBar">
-        <span>🔔 <b>Ative o som</b> para ouvir quando chegar pedido novo.</span>
+        <span id="soundTxt">🔔 <b>Ative o som</b> para ouvir quando chegar pedido novo.</span>
         <button class="btn sm" id="soundOn">Ativar som e avisos</button>
       </div>
 
@@ -222,6 +244,13 @@
             <p id="pwMsg" role="status"></p>
             <button class="btn" type="submit" id="pwGo">Trocar senha</button>
           </form>
+          <div class="panel cfg-push">
+            <h2>Avisos neste aparelho</h2>
+            <p id="pushTxt"></p>
+            <button type="button" class="btn" id="pushOn">Ligar avisos</button>
+            <button type="button" class="ghost-sm hidden" id="pushTest">Mandar um aviso de teste</button>
+            <button type="button" class="ghost-sm" id="ringTest">Ouvir a música do pedido</button>
+          </div>
           <div class="panel cfg-links">
             <h2>Ajustes da loja</h2>
             <button type="button" data-goto="loja"><b>Loja e contato</b><span>WhatsApp, Pix e aviso no topo</span></button>
@@ -261,7 +290,75 @@
     <div id="tabbarHost"></div>
   </div>
 
+  <div class="modal" id="instModal" role="dialog" aria-modal="true" aria-labelledby="instTitle" hidden>
+    <div class="modal-in inst-in">
+      <button class="close" type="button" id="instClose" aria-label="Fechar">×</button>
+      <h2 id="instTitle">Central na tela inicial</h2>
+      <div id="instIos" hidden>
+          <div class="mg" id="mg" aria-hidden="true">
+                  <div class="mg-phone"><div class="mg-island"></div>
+                    <div class="mg-screen" id="mgScreen">
+                      <div class="mg-cam" id="mgCam">
+                        <div class="mg-page">
+                          <div class="mg-top"><i></i><i></i></div>
+                          <div class="mg-card"><b></b><span><i></i><i></i></span></div>
+                          <div class="mg-row"><i></i><i></i><i></i></div>
+                          <div class="mg-lines"><i></i><i></i><i></i></div>
+                        </div>
+                        <div class="mg-bar">
+                          <span class="mg-back">‹</span>
+                          <span class="mg-pill"><span class="mg-ham" data-t="1"><i></i><i></i><i></i></span><span class="mg-url">uba-delivery-central…</span><span class="mg-rl">↻</span></span>
+                          <span class="mg-tabs"></span>
+                        </div>
+                        <div class="mg-menu">
+                          <div class="mg-mi" data-t="2"><span class="mg-ic">⬆︎</span>Compartilhar</div>
+                          <div class="mg-mi"><span class="mg-ic">☆</span>Adicionar a Favoritos</div>
+                          <div class="mg-mi"><span class="mg-ic">⬇︎</span>Downloads</div>
+                          <div class="mg-mi"><span class="mg-ic">⌕</span>Buscar na Página</div>
+                        </div>
+                        <div class="mg-share">
+                          <div class="mg-sh-h"><img src="/assets/img/central-192.png" alt=""><span><b>UBA Central</b><small>uba-delivery-central.vercel.app</small></span><em>✕</em></div>
+                          <div class="mg-apps"><i style="--c:#2f8bff"></i><i style="--c:#34c759"></i><i style="--c:#3e9bff"></i><i style="--c:#ffd23f"></i></div>
+                          <div class="mg-acts"><span><i>⧉</i>Copiar</span><span><i>☆</i>Favoritos</span><span><i>∞</i>Leitura</span><span data-t="3"><i class="mg-more">⌄</i>Ver Mais</span></div>
+                          <div class="mg-list">
+                            <div>☆ Preferidos</div>
+                            <div>⌕ Buscar na Página</div>
+                            <div class="mg-target" data-t="4">⊞ Adicionar à Tela de Início</div>
+                          </div>
+                        </div>
+                        <div class="mg-add">
+                          <div class="mg-add-h"><em>✕</em><b>Adicionar à Tela…</b><span class="mg-blue" data-t="5">Adicionar</span></div>
+                          <div class="mg-add-r"><img src="/assets/img/central-192.png" alt=""><span><b>UBA Central</b><small>https://uba-delivery-central…</small></span></div>
+                          <div class="mg-add-t"><span>Abrir como app web</span><i></i></div>
+                        </div>
+                        <div class="mg-done"><img src="/assets/img/central-192.png" alt=""><b>UBA Central</b></div>
+                      </div>
+                      <div class="mg-finger" id="mgFinger"><span class="mg-ring"></span><span class="mg-hand">👆</span></div>
+                      <div class="mg-cap" id="mgCap"><b>1</b><span></span></div>
+                    </div>
+                  </div>
+                </div>
+                
+          <ol class="inst-steps ios" id="instIosSteps">
+                  <li data-step="0"><span class="n">1</span><span>Toque nos <b>3 risquinhos</b> <em class="ico">≡</em> ao lado do endereço do site.<small>Se o botão <b>Compartilhar</b> <em class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 10H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-1" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></em> já aparecer na barra, toque direto nele.</small></span></li>
+                  <li data-step="1"><span class="n">2</span><span>Toque em <b>Compartilhar</b>.</span></li>
+                  <li data-step="2"><span class="n">3</span><span>Toque em <b>Ver Mais</b> <em class="ico">⌄</em></span></li>
+                  <li data-step="3"><span class="n">4</span><span>Toque em <b>Adicionar à Tela de Início</b>.</span></li>
+                  <li data-step="4"><span class="n">5</span><span>Toque em <b>Adicionar</b>, o botão azul lá em cima. Pronto!</span></li>
+                </ol>
+              </div>
+        <ol class="inst-steps" id="instIosOther" hidden>
+          <li><span class="n">1</span><span>Este navegador não deixa instalar. Toque nos <b>•••</b> e escolha <b>Abrir no Safari</b>.</span></li>
+          <li><span class="n">2</span><span>No Safari, toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.</span></li>
+        </ol>
+        <ol class="inst-steps" id="instOther" hidden>
+          <li><span class="n">1</span><span>Toque no menu <b>⋮</b> do navegador (no canto de cima).</span></li>
+          <li><span class="n">2</span><span>Escolha <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.</span></li>
+        </ol>
+    </div>
+  </div>
+
   <div id="printArea" class="print-only"></div>
-  <script type="module" src="/central.js?v=21"></script>
+  <script type="module" src="/central.js?v=22"></script>
 </body>
 </html>

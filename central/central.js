@@ -1,5 +1,7 @@
 import { DAY_NAMES, FEES_CITY, PAY_STAGE_TEXT, TIME_ZONE, bairroKey, brl, compareFee, cleanLocation, collectInfo, mapsUrl, normalizeSettings, paymentText, storeStatus } from "/shared/store.js?v=13";
 import { mountTabbar } from "/tabbar.js?v=2";
+import { createRinger } from "/music.js?v=1";
+import { installed, isIOS } from "/install.js?v=1";
 import { MAP_CENTER, googleMapsLink, initials, mapDrivers, mapOrders, sinceText } from "/map-utils.js?v=1";
 
 const $ = (id) => document.getElementById(id);
@@ -66,6 +68,7 @@ const parseNum = (v) => Number(String(v || "0").replace(/\s/g, "").replace(/\.(?
 
 // ---------- entrar / sair ----------
 function logout() {
+  dropPush(); ringer.stop(); $("ring").hidden = true; orders = []; known = null;
   localStorage.removeItem(KEY); secret = "";
   timers.forEach(clearInterval); timers = [];
   $("app").classList.add("hidden"); $("login").classList.remove("hidden");
@@ -110,6 +113,7 @@ $("pwForm").addEventListener("submit", async (e) => {
   try {
     await api("/api/senha", { method: "POST", body: JSON.stringify({ atual: $("pwNow").value, nova: next }) });
     secret = next; localStorage.setItem(KEY, secret);
+    syncPush(); // a troca desliga os avisos de todos; este aparelho liga de novo
     $("pwForm").reset(); $("pwShow").dispatchEvent(new Event("change"));
     say("Senha trocada ✓ Os outros aparelhos vão pedir a senha nova.");
   } catch (error) { say(error.message, true); }
@@ -133,7 +137,7 @@ $("loginForm").addEventListener("submit", async (e) => {
 async function start() {
   $("login").classList.add("hidden"); $("app").classList.remove("hidden");
   setupTabbar();
-  syncSoundBar();
+  syncSoundBar(); syncPush();
   await Promise.all([loadOrders(), loadConfig()]);
   timers.forEach(clearInterval);
   timers = [
@@ -143,23 +147,118 @@ async function start() {
 }
 
 // ---------- som e avisos ----------
-function syncSoundBar() { $("soundBar").classList.toggle("hidden", soundOn); }
+const ringer = createRinger();
+let testing = false;
+const canPush = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const askable = () => "Notification" in window && Notification.permission === "default";
+
+function syncSoundBar() {
+  soundOn = Boolean(audio) && audio.state === "running";
+  $("soundBar").classList.toggle("hidden", soundOn && !askable());
+  $("soundTxt").innerHTML = soundOn ? "🔔 <b>Ligue os avisos</b> para saber do pedido com o app fechado."
+    : orders.some((o) => o.status === "novo") ? "🔇 <b>Tem pedido esperando!</b> Toque para ligar a música." : "🔔 <b>Ative o som</b> para ouvir quando chegar pedido novo.";
+}
+async function wakeAudio() {
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = "playback"; // iPhone: toca mesmo com a chave no silencioso
+    if (!audio) { audio = new AudioContext(); audio.onstatechange = () => { syncSoundBar(); syncRing(); }; }
+    if (audio.state !== "running") await audio.resume();
+  } catch { /* sem áudio */ }
+  syncSoundBar(); syncRing();
+}
 $("soundOn").addEventListener("click", async () => {
-  soundOn = true;
-  try { audio = audio || new AudioContext(); await audio.resume(); beep(); } catch { /* sem áudio */ }
-  if ("Notification" in window && Notification.permission === "default") await Notification.requestPermission();
+  // A permissão vem primeiro: o iPhone só aceita o pedido logo depois do toque.
+  const ask = askable() ? Notification.requestPermission() : null;
   localStorage.setItem(SOUND_KEY, "1");
-  syncSoundBar();
-  toast("Som e avisos ligados");
+  await wakeAudio();
+  if (soundOn && !ringer.on) beep();
+  if (ask) await ask.catch(() => {});
+  await syncPush(); syncSoundBar();
+  toast(soundOn ? "Som e avisos ligados" : "Não deu para ligar o som. Toque de novo.", !soundOn);
 });
-// O navegador só libera som depois de um toque: reativa no primeiro clique se já foi ligado antes.
-if (localStorage.getItem(SOUND_KEY)) {
-  document.addEventListener("pointerdown", () => {
-    if (soundOn) return;
-    soundOn = true;
-    try { audio = audio || new AudioContext(); audio.resume(); } catch { /* sem áudio */ }
-    syncSoundBar();
-  }, { once: true });
+// O navegador só libera som depois de um toque: religa sozinho em qualquer toque se já foi ligado antes.
+document.addEventListener("pointerup", () => { if (localStorage.getItem(SOUND_KEY) && audio?.state !== "running") wakeAudio(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && secret) { if (audio) wakeAudio(); loadOrders(); } });
+
+// Música e faixa amarela enquanto existir pedido sem aceitar.
+const waitingNew = () => orders.filter((o) => o.status === "novo").sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+function syncRing() {
+  const list = secret ? waitingNew() : []; const o = list[0];
+  $("ring").hidden = !o;
+  if (o) {
+    $("ringTitle").textContent = list.length > 1 ? `${list.length} pedidos esperando · #${o.id}` : `Pedido novo #${o.id}`;
+    $("ringSub").textContent = `${o.customer.name} · ${o.customer.bairro} · ${brl(o.total)}`;
+    $("ringOk").dataset.id = o.id;
+  }
+  if (o && soundOn) ringer.start(audio); else if (!testing || !soundOn) ringer.stop();
+  document.title = o ? `(${list.length}) Pedido novo! · UBA Central` : "UBA Delivery Central";
+  syncSoundBarText();
+}
+function syncSoundBarText() { if (!soundOn) syncSoundBar(); }
+$("ringOk").addEventListener("click", async (e) => {
+  const btn = e.currentTarget; await setStatus(btn, Number(btn.dataset.id), "confirmado"); btn.disabled = false;
+});
+$("ringSee").addEventListener("click", () => { mobileCol = "novo"; showBoard("ativos"); });
+
+// Avisos com o app fechado (Web Push): liga este aparelho no servidor.
+const keyBytes = (k) => Uint8Array.from(atob(k.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (k.length % 4)) % 4)), (c) => c.charCodeAt(0));
+let pushState = "off";
+async function syncPush() {
+  pushState = !canPush ? "none" : Notification.permission === "denied" ? "denied" : "off";
+  if (canPush && Notification.permission === "granted" && secret) {
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const { key } = await api("/api/push");
+      const bytes = keyBytes(key);
+      let sub = await reg.pushManager.getSubscription();
+      const old = sub?.options?.applicationServerKey && new Uint8Array(sub.options.applicationServerKey);
+      if (old && (old.length !== bytes.length || old.some((v, i) => v !== bytes[i]))) { await sub.unsubscribe(); sub = null; }
+      sub = sub || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
+      await api("/api/push", { method: "POST", body: JSON.stringify({ action: "ligar", subscription: sub.toJSON() }) });
+      pushState = "on";
+    } catch (error) { console.warn(error); pushState = "erro"; }
+  }
+  renderPush();
+}
+// Saiu da Central: este aparelho para de receber avisos.
+function dropPush() {
+  if (!canPush) return;
+  const auth = secret; pushState = "off";
+  navigator.serviceWorker.getRegistration().then(async (reg) => {
+    const sub = await reg?.pushManager.getSubscription();
+    if (!sub) return;
+    if (auth) await fetch("/api/push", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${auth}` }, body: JSON.stringify({ action: "desligar", endpoint: sub.endpoint }) }).catch(() => {});
+    if (!secret) await sub.unsubscribe();
+  }).catch(() => {});
+}
+function renderPush() {
+  $("pushTxt").textContent = {
+    on: "Ligados ✓ O pedido novo chega aqui mesmo com o app fechado, e o aviso se repete por uns 4 minutos até alguém aceitar.",
+    off: "Desligados. Ligue para saber do pedido novo mesmo com o app fechado.",
+    denied: "Bloqueados neste aparelho. Libere as notificações da UBA Central nos ajustes do celular ou do navegador.",
+    erro: "Não deu para ligar agora. Confira a internet e tente de novo.",
+    none: isIOS && !installed() ? "No iPhone, primeiro instale a Central pelo botão amarelo e abra pelo ícone. Aí dá para ligar os avisos." : "Este navegador não recebe avisos com o app fechado.",
+  }[pushState];
+  $("pushOn").classList.toggle("hidden", !["off", "erro"].includes(pushState));
+  $("pushTest").classList.toggle("hidden", pushState !== "on");
+}
+$("pushOn").addEventListener("click", () => $("soundOn").click());
+$("pushTest").addEventListener("click", async () => {
+  try {
+    const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    const r = await api("/api/push", { method: "POST", body: JSON.stringify({ action: "testar", endpoint: sub?.endpoint || "" }) });
+    toast(r.ok ? "Aviso enviado. Ele chega em alguns segundos." : "O aviso não saiu. Ligue os avisos de novo.", !r.ok);
+  } catch (error) { toast(error.message, true); }
+});
+$("ringTest").addEventListener("click", async () => {
+  if (ringer.on) return;
+  testing = true; await wakeAudio();
+  if (soundOn) ringer.start(audio);
+  setTimeout(() => { testing = false; syncRing(); }, 7500);
+});
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+  navigator.serviceWorker.addEventListener("message", (e) => { if (e.data?.type === "pedidos" && secret) { showBoard("ativos"); loadOrders(); } });
 }
 
 function beep(notes = [880, 1175, 1568]) {
@@ -175,20 +274,20 @@ function beep(notes = [880, 1175, 1568]) {
 }
 
 function alertNew(fresh) {
-  document.title = `(${fresh.length}) Pedido novo! · UBA Central`;
-  setTimeout(() => { document.title = "UBA Delivery Central"; }, 20000);
-  if (soundOn) { beep(); setTimeout(() => beep(), 900); }
-  if ("Notification" in window && Notification.permission === "granted") {
-    for (const o of fresh) new Notification(`Pedido novo #${o.id}`, { body: `${o.customer.name} · ${o.customer.bairro} · ${brl(o.total)}`, icon: "/assets/img/logo.png" });
+  // Com os avisos ligados, quem mostra a notificação é o servidor; aqui é só para quem não conseguiu ligar.
+  if (pushState !== "on" && "Notification" in window && Notification.permission === "granted") {
+    navigator.serviceWorker?.getRegistration().then((reg) => {
+      for (const o of fresh) reg?.showNotification(`Pedido novo #${o.id}`, { body: `${o.customer.bairro} · ${brl(o.total)}`, tag: `pedido-${o.id}`, icon: "/assets/img/central-192.png" });
+    }).catch(() => {});
   }
-  if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+  if (navigator.vibrate) navigator.vibrate([400, 150, 400]);
   toast(fresh.length === 1 ? `Pedido novo #${fresh[0].id}!` : `${fresh.length} pedidos novos!`);
 }
 
 // Cliente não pagou na entrega: alerta vermelho (mesmo padrão do pedido novo, som mais grave).
 function alertRefused(list) {
   document.title = `(!) Cliente não pagou #${list[0].id} · UBA Central`;
-  setTimeout(() => { document.title = "UBA Delivery Central"; }, 20000);
+  setTimeout(syncRing, 20000);
   if (soundOn) { beep([392, 330, 262]); setTimeout(() => beep([392, 330, 262]), 1100); }
   if (navigator.vibrate) navigator.vibrate([400, 150, 400]);
   toast(list.length === 1 ? `⚠️ Cliente não pagou o pedido #${list[0].id} · pedido voltando` : `⚠️ ${list.length} pedidos voltando: cliente não pagou`, true);
@@ -216,7 +315,7 @@ async function loadOrders() {
     known = ids;
     orders = data.orders;
     driverLocs = data.drivers || [];
-    renderOrders();
+    renderOrders(); syncRing();
     if (view === "mapa") renderMap();
   } catch (error) { console.warn(error); }
 }
@@ -439,7 +538,7 @@ async function setStatus(btn, id, status) {
     const { order } = await api("/api/orders", { method: "PATCH", body: JSON.stringify({ id, status, ...(credit > 0 ? { changeCredit: credit } : {}) }) });
     orders = orders.map((o) => (o.id === order.id ? order : o));
     if (status !== "cancelado" && status !== "entregue" && window.matchMedia("(max-width:1023px)").matches) mobileCol = status;
-    renderOrders();
+    renderOrders(); syncRing();
     toast(status === "cancelado" ? `Pedido #${id} cancelado` : credit > 0 ? `#${id}: entregue · ${brl(credit)} ficou de crédito do cliente 💰` : `#${id}: ${STATUS_LABEL[status]}`);
   } catch (error) { toast(error.message, true); btn.disabled = false; }
 }
@@ -508,7 +607,7 @@ function showView(next) {
   window.scrollTo(0, 0);
   tabbar?.refresh();
   if (view === "mapa") openMap();
-  if (view === "config") loadZero();
+  if (view === "config") { loadZero(); renderPush(); }
 }
 const showBoard = (b) => { board = b; showView("pedidos"); renderOrders(); };
 

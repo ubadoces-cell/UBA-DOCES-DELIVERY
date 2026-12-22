@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { waitUntil } from "@vercel/functions";
 import { PROMO_FIRST, STATUSES, buildOrder, phoneKey, storeStatus } from "../shared/store.js";
 import { database, ensureSchema } from "../server/database.js";
 import { isAdmin } from "../server/admin.js";
@@ -10,6 +11,7 @@ import { hasPriorOrder, needsCharge, publicRow, setPayStage, setStatus } from ".
 import { addChangeCredit, checkChangeCredit, creditBalance, spendCredit } from "../server/credits.js";
 import { bairroSuggestion, geoCheck } from "../server/geocheck.js";
 import { listDriverLocations } from "../server/locations.js";
+import { alertNewOrder } from "../server/push.js";
 
 async function create(req, res, sql) {
   const { settings } = await loadSettings(sql);
@@ -45,6 +47,8 @@ async function create(req, res, sql) {
     await sql.query(`DELETE FROM delivery_orders WHERE id=$1`, [id]);
     throw httpError(409, "Seu crédito mudou agora há pouco. Confira o total e envie o pedido de novo.");
   }
+  // Avisa o celular da Central sem atrasar a resposta (alertNewOrder nunca lança erro).
+  waitUntil(alertNewOrder(sql, id));
   const pix = order.payment.method === "pix_online" ? await attachPix(sql, id, order.total) : null;
   return res.status(201).json({
     id, token, createdAt: rows[0].created_at, order, whatsapp: settings.whatsapp,

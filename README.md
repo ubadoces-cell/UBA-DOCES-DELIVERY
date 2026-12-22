@@ -16,3 +16,7 @@ Detalhes de cada app no README da pasta.
 - Cliente: https://uba-delivery-cliente.vercel.app
 - Central: https://uba-delivery-central.vercel.app
 - Entregador: https://uba-delivery-entregador.vercel.app
+
+## Central como aplicativo
+
+`central/manifest.webmanifest` + `central/sw.js` deixam a Central instalável e recebem o aviso de pedido novo com o app fechado (Web Push, `server/push.js` + `api/push.js`). O aviso não leva nome, telefone nem endereço do cliente. Ao mudar css/js da Central: subir o `?v=` no `index.html` e em `SHELL` do `sw.js`, e trocar o nome do `CACHE`. A música do pedido (`music.js`) toca enquanto existir pedido com status `novo`.

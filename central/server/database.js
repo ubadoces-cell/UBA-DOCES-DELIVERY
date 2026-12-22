@@ -94,6 +94,19 @@ export function ensureSchema(sql) {
         fails INTEGER NOT NULL,
         since TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )`, []);
+      // Avisos no celular da Central: as chaves (uma linha só) e os aparelhos que ligaram.
+      await sql.query(`CREATE TABLE IF NOT EXISTS delivery_push_keys (
+        id INTEGER PRIMARY KEY,
+        public_key TEXT NOT NULL,
+        private_key TEXT NOT NULL
+      )`, []);
+      await sql.query(`CREATE TABLE IF NOT EXISTS delivery_push_subs (
+        endpoint TEXT PRIMARY KEY,
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_ok_at TIMESTAMPTZ
+      )`, []);
     })().catch((error) => { schemaReady = null; throw error; });
   }
   return schemaReady;

@@ -68,4 +68,5 @@ export async function changePassword(req, sql, current, next) {
   await sql.query(`INSERT INTO delivery_admin(id, salt, hash, env_mark, updated_at) VALUES(1,$1,$2,$3,NOW())
     ON CONFLICT(id) DO UPDATE SET salt=excluded.salt, hash=excluded.hash, env_mark=excluded.env_mark, updated_at=NOW()`,
     [salt, await hashOf(password, salt), envMark()]);
+  await sql.query(`DELETE FROM delivery_push_subs`, []); // quem tinha a senha antiga para de receber avisos
 }
