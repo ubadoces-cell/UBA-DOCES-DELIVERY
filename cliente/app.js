@@ -1089,7 +1089,7 @@ function arriveBody(h, pre = "arrive") {
     arriveBody.copyText = "";
   } else {
     const troco = p.changeFor > 0 ? Number(p.change) || Math.max(0, p.changeFor - total) : 0;
-    how = `<div class="ah-title">Tenha ${money(total)} em mãos</div>
+    how = `<div class="ah-title">Tenha ${money(p.changeFor > 0 ? p.changeFor : total)} em mãos</div>
       ${p.changeFor > 0 ? `<div class="ah-sub">Você pediu troco para ${money(p.changeFor)} · troco de ${money(troco)}${p.changeVia === "credito" ? `<br>💰 Esse troco fica de crédito no app para o próximo pedido.` : p.changeVia === "pix" ? "<br>O troco vai por Pix." : ""}</div>` : `<div class="ah-sub">Sem troco: o valor certinho.</div>`}`;
     arriveBody.copyText = "";
   }
