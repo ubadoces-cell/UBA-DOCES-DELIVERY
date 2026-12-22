@@ -62,6 +62,8 @@ export const DEFAULT_SETTINGS = {
   firstOrderFree: true,
   // Comparativo das taxas (só a Central vê): ponto da loja, consumo da moto, gasolina e km até cada bairro.
   frete: { store: null, kmPerLiter: 49, gas: 6.8, km: {} },
+  // Quando a loja zerou os dados (ms): os celulares esquecem os pedidos feitos antes disso.
+  resetAt: 0,
   // Entregadores próprios: { id, name, pin }. O PIN nunca sai na configuração pública.
   drivers: [],
   // getDay(): 0 = domingo. [abre, fecha] em horas cheias; null = sem delivery.
@@ -174,6 +176,7 @@ export function normalizeSettings(raw) {
     freeDelivery: s.freeDelivery === undefined ? d.freeDelivery : Boolean(s.freeDelivery),
     feeDiscount: percent(s.feeDiscount ?? d.feeDiscount),
     firstOrderFree: s.firstOrderFree === undefined ? d.firstOrderFree : Boolean(s.firstOrderFree),
+    resetAt: Number(s.resetAt) > 0 ? Math.trunc(Number(s.resetAt)) : 0,
     frete: cleanFrete(s.frete ?? d.frete),
     drivers,
     hours,

@@ -573,3 +573,6 @@ input,textarea,select,[contenteditable]{-webkit-user-select:text;user-select:tex
 .cfg-links button:hover{border-color:var(--accent-line)}
 .cfg-links span{color:var(--muted);font-size:13px}.cfg-links .out b{color:var(--bad)}
 @media(max-width:900px){.cfg{grid-template-columns:1fr}.top-cfg{padding:6px 10px}.top-cfg + .top-out{margin-left:0}}
+.cfg-zero{grid-column:1 / -1;border-color:rgba(255,143,156,.35)}.cfg-zero p{margin:0 0 8px;line-height:1.5}
+.z-info{font-weight:800}.z-info.warn{color:#ffcf3f}
+.cfg .z-go{background:#e5484d;color:#fff}.cfg .z-go[disabled]{opacity:.4;cursor:not-allowed}

@@ -75,6 +75,12 @@ export function ensureSchema(sql) {
         acc REAL,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )`, []);
+      // Cópia do que foi apagado em "Começar do zero".
+      await sql.query(`CREATE TABLE IF NOT EXISTS delivery_backups (
+        id SERIAL PRIMARY KEY,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        data JSONB NOT NULL
+      )`, []);
       // Senha da Central trocada em Configurações (só o hash) e contagem de senhas erradas.
       await sql.query(`CREATE TABLE IF NOT EXISTS delivery_admin (
         id INTEGER PRIMARY KEY,

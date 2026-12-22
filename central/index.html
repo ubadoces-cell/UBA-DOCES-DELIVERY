@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@1,600&family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css?v=1.9.4">
-  <link rel="stylesheet" href="/style.css?v=16">
+  <link rel="stylesheet" href="/style.css?v=17">
 </head>
 <body>
   <!-- Entrar -->
@@ -231,6 +231,15 @@
             <button type="button" data-goto="pix"><b>Pix pelo site</b><span>Pagamento pelo QR Code</span></button>
             <button type="button" id="cfgOut" class="out"><b>Sair da Central</b><span>Só neste aparelho</span></button>
           </div>
+          <form class="panel cfg-zero" id="zForm" autocomplete="off">
+            <h2>Começar do zero</h2>
+            <p>Apaga <b>todos os pedidos, clientes, vendas, histórico e créditos de troco</b>. O próximo pedido volta a ser o #1.</p>
+            <p class="hint">Continuam como estão: cardápio, taxas, horários, WhatsApp, Pix, entregadores e senha.</p>
+            <p class="z-info" id="zInfo" role="status"></p>
+            <label for="zWord">Digite ZERAR para liberar o botão</label>
+            <input id="zWord" autocapitalize="characters" maxlength="10">
+            <button class="btn z-go" type="submit" id="zGo" disabled>Zerar tudo</button>
+          </form>
         </div>
       </section>
 
@@ -253,6 +262,6 @@
   </div>
 
   <div id="printArea" class="print-only"></div>
-  <script type="module" src="/central.js?v=20"></script>
+  <script type="module" src="/central.js?v=21"></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-import { DAY_NAMES, FEES_CITY, PAY_STAGE_TEXT, TIME_ZONE, bairroKey, brl, compareFee, cleanLocation, collectInfo, mapsUrl, normalizeSettings, paymentText, storeStatus } from "/shared/store.js?v=12";
+import { DAY_NAMES, FEES_CITY, PAY_STAGE_TEXT, TIME_ZONE, bairroKey, brl, compareFee, cleanLocation, collectInfo, mapsUrl, normalizeSettings, paymentText, storeStatus } from "/shared/store.js?v=13";
 import { mountTabbar } from "/tabbar.js?v=2";
 import { MAP_CENTER, googleMapsLink, initials, mapDrivers, mapOrders, sinceText } from "/map-utils.js?v=1";
 
@@ -74,6 +74,27 @@ $("logout").addEventListener("click", logout);
 
 // ---------- configurações ----------
 $("openConfig").addEventListener("click", () => showView("config"));
+async function loadZero() {
+  $("zWord").value = ""; $("zGo").disabled = true; $("zInfo").textContent = "Contando…";
+  try {
+    const c = await api("/api/zerar");
+    $("zInfo").textContent = c.orders || c.credit
+      ? `Agora tem ${c.orders} pedido${c.orders === 1 ? "" : "s"} de ${c.customers} cliente${c.customers === 1 ? "" : "s"}${c.credit > 0 ? ` e ${brl(c.credit)} de crédito de troco` : ""}.${c.open ? ` Atenção: ${c.open} ainda em andamento.` : ""}`
+      : "Está tudo zerado: nenhum pedido.";
+    $("zInfo").classList.toggle("warn", c.open > 0);
+  } catch (error) { $("zInfo").textContent = error.message; }
+}
+$("zWord").addEventListener("input", () => { $("zGo").disabled = $("zWord").value.trim().toUpperCase() !== "ZERAR"; });
+$("zForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = $("zGo"); btn.disabled = true; btn.textContent = "Zerando…";
+  try {
+    const r = await api("/api/zerar", { method: "POST", body: JSON.stringify({ confirma: $("zWord").value }) });
+    toast(`Tudo zerado: ${r.apagados.orders} pedido${r.apagados.orders === 1 ? "" : "s"} apagado${r.apagados.orders === 1 ? "" : "s"} ✓`);
+    await Promise.all([loadOrders(), loadConfig()]);
+  } catch (error) { toast(error.message, true); }
+  btn.textContent = "Zerar tudo"; loadZero();
+});
 $("view-config").addEventListener("click", (e) => {
   const go = e.target.closest("[data-goto]");
   if (go) showView(go.dataset.goto);
@@ -487,6 +508,7 @@ function showView(next) {
   window.scrollTo(0, 0);
   tabbar?.refresh();
   if (view === "mapa") openMap();
+  if (view === "config") loadZero();
 }
 const showBoard = (b) => { board = b; showView("pedidos"); renderOrders(); };
 

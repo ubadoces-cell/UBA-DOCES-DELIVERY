@@ -1,7 +1,7 @@
 import { mountTabbar } from "/tabbar.js?v=1";
 import {
   DAY_NAMES, DEFAULT_SETTINGS, bairroMin, brl, buildOrder, cleanLocation, feeFor, findBairro, mapsUrl, normalizeSettings, paymentOptions, paymentText, phoneKey, storeStatus, whatsappText, PROMO_FIRST, CREDIT_MAX_CHANGE, isPixCode,
-} from "/shared/store.js?v=15";
+} from "/shared/store.js?v=16";
 
 // ---------- utilidades ----------
 const $ = (id) => document.getElementById(id);
@@ -26,6 +26,7 @@ const ARRIVED_TEXT = {
 };
 const stageLabel = (h) => (h.status === "saiu" && h.payStage && ARRIVED_TEXT[h.payStage]) || STATUS_LABEL[h.status || "novo"] || h.status;
 
+const RESET_KEY = "uba-delivery-zerado";
 function load(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } }
 function save(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* modo anônimo */ } }
 function toast(msg) {
@@ -151,6 +152,14 @@ $("f-phone").addEventListener("input", () => {
   clearTimeout(creditTimer); creditTimer = setTimeout(refreshCredit, 600);
 });
 
+// A loja começou do zero: este celular esquece os pedidos de antes e volta a valer o 1º pedido.
+function forgetBefore(resetAt) {
+  if (!resetAt || load(RESET_KEY, 0) >= resetAt) return;
+  history = history.filter((h) => h.at && new Date(h.at).getTime() >= resetAt); save(HIST_KEY, history);
+  if (!history.length) { localStorage.removeItem(LAST_KEY); promo = {}; savePromo(); }
+  save(RESET_KEY, resetAt);
+}
+
 // ---------- início ----------
 async function boot() {
   try {
@@ -158,6 +167,7 @@ async function boot() {
     const data = await r.json();
     settings = normalizeSettings(data.settings);
     online = Boolean(data.database);
+    forgetBefore(settings.resetAt);
     pixOnline = Boolean(data.pixOnline);
   } catch { online = false; }
   status = storeStatus(settings);
