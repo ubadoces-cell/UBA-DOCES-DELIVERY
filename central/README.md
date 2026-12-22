@@ -25,7 +25,7 @@ O app do cliente é o repositório separado **uba-delivery-cliente**, que repass
 
 ```text
 DELIVERY_DATABASE_DATABASE_URL (criada pela integração Neon "uba-delivery-db"; também aceita DELIVERY_DATABASE_URL ou DATABASE_URL)  conexão do Neon exclusivo deste projeto
-DELIVERY_ADMIN_SECRET                    senha do painel
+DELIVERY_ADMIN_SECRET                    senha inicial do painel (trocada em Configurações vale a do banco; mudar aqui faz a do Vercel valer de novo)
 ```
 
 As tabelas (`delivery_settings`, `delivery_orders`, `delivery_driver_locations`) são criadas sozinhas no primeiro acesso.

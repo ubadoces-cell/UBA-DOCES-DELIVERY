@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { PROMO_FIRST, STATUSES, buildOrder, phoneKey, storeStatus } from "../shared/store.js";
 import { database, ensureSchema } from "../server/database.js";
-import { fail, httpError, isAdmin, readBody } from "../server/http.js";
+import { isAdmin } from "../server/admin.js";
+import { fail, httpError, readBody } from "../server/http.js";
 import { loadSettings } from "../server/settings.js";
 import { attachPix, refreshPix } from "../server/pix.js";
 import { asaasEnabled } from "../server/asaas.js";
@@ -136,7 +137,7 @@ export default async function handler(req, res) {
     await ensureSchema(sql);
     if (req.method === "POST") return await create(req, res, sql);
     if (req.method === "GET" && req.query?.primeiro !== undefined) return await eligibility(req, res, sql);
-    if (!isAdmin(req)) throw httpError(401, "Senha do painel incorreta.");
+    if (!(await isAdmin(req))) throw httpError(401, "Senha do painel incorreta.");
     if (req.method === "GET") return await list(req, res, sql);
     if (req.method === "PATCH") return await update(req, res, sql);
     throw httpError(405, "Método não permitido.");

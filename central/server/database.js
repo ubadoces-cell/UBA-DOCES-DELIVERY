@@ -75,6 +75,19 @@ export function ensureSchema(sql) {
         acc REAL,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )`, []);
+      // Senha da Central trocada em Configurações (só o hash) e contagem de senhas erradas.
+      await sql.query(`CREATE TABLE IF NOT EXISTS delivery_admin (
+        id INTEGER PRIMARY KEY,
+        salt TEXT NOT NULL,
+        hash TEXT NOT NULL,
+        env_mark TEXT NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`, []);
+      await sql.query(`CREATE TABLE IF NOT EXISTS delivery_login_fails (
+        ip TEXT PRIMARY KEY,
+        fails INTEGER NOT NULL,
+        since TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`, []);
     })().catch((error) => { schemaReady = null; throw error; });
   }
   return schemaReady;

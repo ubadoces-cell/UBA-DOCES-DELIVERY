@@ -72,6 +72,29 @@ function logout() {
 }
 $("logout").addEventListener("click", logout);
 
+// ---------- configurações ----------
+$("openConfig").addEventListener("click", () => showView("config"));
+$("view-config").addEventListener("click", (e) => {
+  const go = e.target.closest("[data-goto]");
+  if (go) showView(go.dataset.goto);
+});
+$("cfgOut").addEventListener("click", logout);
+$("pwShow").addEventListener("change", (e) => { for (const id of ["pwNow", "pwNew", "pwAgain"]) $(id).type = e.target.checked ? "text" : "password"; });
+$("pwForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = $("pwMsg"); const btn = $("pwGo"); const next = $("pwNew").value.trim();
+  const say = (t, bad) => { msg.textContent = t; msg.className = bad ? "err" : "pw-ok"; };
+  if (next !== $("pwAgain").value.trim()) { say("As duas senhas novas estão diferentes.", true); return; }
+  btn.disabled = true; btn.textContent = "Trocando…"; say("");
+  try {
+    await api("/api/senha", { method: "POST", body: JSON.stringify({ atual: $("pwNow").value, nova: next }) });
+    secret = next; localStorage.setItem(KEY, secret);
+    $("pwForm").reset(); $("pwShow").dispatchEvent(new Event("change"));
+    say("Senha trocada ✓ Os outros aparelhos vão pedir a senha nova.");
+  } catch (error) { say(error.message, true); }
+  btn.disabled = false; btn.textContent = "Trocar senha";
+});
+
 $("loginForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   secret = $("pwd").value.trim();
@@ -467,7 +490,7 @@ function showView(next) {
 }
 const showBoard = (b) => { board = b; showView("pedidos"); renderOrders(); };
 
-const TAB_OF_VIEW = { pedidos: "pedidos", mapa: "mapa", cardapio: "cardapio", loja: "loja", taxas: "loja", horarios: "loja", pix: "loja", entregadores: "entregadores" };
+const TAB_OF_VIEW = { pedidos: "pedidos", mapa: "mapa", cardapio: "cardapio", loja: "loja", taxas: "loja", horarios: "loja", pix: "loja", config: "loja", entregadores: "entregadores" };
 function setupTabbar() {
   if (tabbar) return;
   tabbar = mountTabbar($("tabbarHost"), {
@@ -488,6 +511,7 @@ function setupTabbar() {
         { label: "Taxas de entrega", run: () => showView("taxas"), current: () => view === "taxas", tag: () => (settings?.freeDelivery ? "Frete grátis" : "") },
         { label: "Horários", run: () => showView("horarios"), current: () => view === "horarios" },
         { label: "Pix pelo site", run: () => showView("pix"), current: () => view === "pix", tag: () => (settings && !pixOnline ? "Desligado" : "") },
+        { label: "Configurações", run: () => showView("config"), current: () => view === "config" },
       ] },
       { key: "entregadores", label: "Entregadores", short: "Motoboys", run: () => showView("entregadores") },
     ],

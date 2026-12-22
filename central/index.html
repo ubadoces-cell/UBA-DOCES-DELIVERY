@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@1,600&family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css?v=1.9.4">
-  <link rel="stylesheet" href="/style.css?v=15">
+  <link rel="stylesheet" href="/style.css?v=16">
 </head>
 <body>
   <!-- Entrar -->
@@ -46,6 +46,7 @@
             <button data-mode="fechado" role="radio">Fechada</button>
           </div>
         </div>
+        <button class="ghost-sm top-out top-cfg" id="openConfig" aria-label="Configurações" title="Configurações">⚙️</button>
         <button class="ghost-sm top-out" id="logout">Sair</button>
       </div>
     </header>
@@ -204,6 +205,35 @@
         <div class="savebar"><span class="saved" id="ok-entregadores"></span><button class="btn" data-save="entregadores">Salvar entregadores</button></div>
       </section>
 
+      <!-- CONFIGURAÇÕES -->
+      <section class="view hidden" id="view-config">
+        <header class="head"><div><h1>Configurações</h1><p class="muted">Senha da Central e atalhos para os ajustes da loja.</p></div></header>
+        <div class="cfg">
+          <form class="panel" id="pwForm" autocomplete="off">
+            <h2>Mudar a senha da Central</h2>
+            <label for="pwNow">Senha atual</label>
+            <input id="pwNow" type="password" autocomplete="current-password" required>
+            <label for="pwNew">Senha nova</label>
+            <input id="pwNew" type="password" autocomplete="new-password" autocapitalize="none" minlength="6" maxlength="72" required>
+            <label for="pwAgain">Repita a senha nova</label>
+            <input id="pwAgain" type="password" autocomplete="new-password" autocapitalize="none" maxlength="72" required>
+            <label class="pw-show"><input type="checkbox" id="pwShow"> Mostrar as senhas</label>
+            <p class="hint">Pelo menos 6 letras ou números, sem espaço e sem acento.</p>
+            <p id="pwMsg" role="status"></p>
+            <button class="btn" type="submit" id="pwGo">Trocar senha</button>
+          </form>
+          <div class="panel cfg-links">
+            <h2>Ajustes da loja</h2>
+            <button type="button" data-goto="loja"><b>Loja e contato</b><span>WhatsApp, Pix e aviso no topo</span></button>
+            <button type="button" data-goto="taxas"><b>Taxas de entrega</b><span>Bairros, pedido mínimo e frete grátis</span></button>
+            <button type="button" data-goto="horarios"><b>Horários</b><span>Quando a loja abre e fecha sozinha</span></button>
+            <button type="button" data-goto="entregadores"><b>Entregadores</b><span>Nome e PIN de cada um</span></button>
+            <button type="button" data-goto="pix"><b>Pix pelo site</b><span>Pagamento pelo QR Code</span></button>
+            <button type="button" id="cfgOut" class="out"><b>Sair da Central</b><span>Só neste aparelho</span></button>
+          </div>
+        </div>
+      </section>
+
       <!-- PIX -->
       <section class="view hidden" id="view-pix">
         <header class="head"><div><h1>Pix pelo site</h1><p class="muted">O cliente paga pelo QR Code e o pedido fica "PIX PAGO ✓" sozinho.</p></div></header>
@@ -223,6 +253,6 @@
   </div>
 
   <div id="printArea" class="print-only"></div>
-  <script type="module" src="/central.js?v=19"></script>
+  <script type="module" src="/central.js?v=20"></script>
 </body>
 </html>
