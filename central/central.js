@@ -1,4 +1,4 @@
-import { DAY_NAMES, FEES_CITY, PAY_STAGE_TEXT, TIME_ZONE, bairroKey, brl, collectInfo, mapsUrl, normalizeSettings, paymentText, storeStatus } from "/shared/store.js?v=11";
+import { DAY_NAMES, FEES_CITY, PAY_STAGE_TEXT, TIME_ZONE, bairroKey, brl, compareFee, cleanLocation, collectInfo, mapsUrl, normalizeSettings, paymentText, storeStatus } from "/shared/store.js?v=12";
 import { mountTabbar } from "/tabbar.js?v=2";
 import { MAP_CENTER, googleMapsLink, initials, mapDrivers, mapOrders, sinceText } from "/map-utils.js?v=1";
 
@@ -683,6 +683,7 @@ function renderTaxas() {
   $("c-other").checked = settings.allowOtherBairro;
   syncTaxOpts();
   drawFees();
+  renderFrete();
 }
 
 function feeCard(f, i) {
@@ -912,6 +913,96 @@ function sectionBody(section) {
   if (section === "pix") return { pixOnlineMin: parseNum($("c-pixmin").value), onlineOnlyFrom: parseNum($("c-only").value) };
   return {};
 }
+
+// ---------- as taxas pagam a corrida? (km da loja até cada bairro × gasolina) ----------
+const FRETE_TXT = { ruim: "Não paga a gasolina", apertada: "Apertada", boa: "Boa" };
+let freteBusy = false;
+function renderFrete() {
+  const fr = settings.frete;
+  if (document.activeElement !== $("frKml")) $("frKml").value = String(fr.kmPerLiter).replace(".", ",");
+  if (document.activeElement !== $("frGas")) $("frGas").value = num(fr.gas);
+  if (!freteBusy) $("frWhere").textContent = fr.store ? `📍 Loja marcada${fr.store.acc ? ` (precisão de ${fr.store.acc} m)` : ""}` : "Loja ainda sem localização.";
+  $("frGo").textContent = fr.store ? "Marcar a loja de novo" : "Usar minha localização";
+  const rows = settings.fees.map((f) => {
+    const k = fr.km[bairroKey(f.bairro)];
+    return { f, k, c: k ? compareFee(f.fee, k.km, fr) : null };
+  });
+  const rank = (r) => (!r.c ? 4 : !r.f.active ? 3 : { ruim: 0, apertada: 1, boa: 2 }[r.c.level]);
+  rows.sort((a, b) => rank(a) - rank(b) || (a.c && b.c ? a.c.left - b.c.left : 0) || a.f.bairro.localeCompare(b.f.bairro, "pt-BR"));
+  const some = rows.some((r) => r.c);
+  $("frList").classList.toggle("hidden", !some && !fr.store);
+  const n = (l) => rows.filter((r) => r.c && r.f.active && r.c.level === l).length;
+  const miss = rows.filter((r) => !r.c).length;
+  $("frSum").textContent = some ? `${n("boa")} boas · ${n("apertada")} apertadas · ${n("ruim")} não pagam a gasolina${miss ? ` · ${miss} sem km` : ""}` : "";
+  $("frRows").innerHTML = rows.map(({ f, k, c }) => `<div class="fr-row ${c && f.active ? c.level : "sem"}">
+    <b>${esc(f.bairro)}</b>
+    <label class="fr-km"><input data-frkm="${esc(bairroKey(f.bairro))}" inputmode="decimal" value="${k ? String(k.km).replace(".", ",") : ""}" placeholder="km" aria-label="Distância até ${esc(f.bairro)} em km"><span>km</span></label>
+    <span class="fr-n"><small>gasolina</small>${c ? brl(c.cost) : "–"}</span>
+    <span class="fr-n"><small>taxa</small>${f.active ? brl(f.fee) : "–"}</span>
+    <span class="fr-n"><small>sobra</small>${c && f.active ? brl(c.left).replace("R$ -", "−R$ ") : "–"}</span>
+    <em>${!f.active ? "Desativado" : c ? FRETE_TXT[c.level] : "Digite o km"}</em></div>`).join("");
+}
+async function saveFrete(patch) {
+  const data = await api("/api/config", { method: "PUT", body: JSON.stringify({ frete: { ...settings.frete, ...patch } }) });
+  settings = normalizeSettings(data.settings); renderFrete();
+}
+async function measureFrete(store) {
+  if (freteBusy) return;
+  freteBusy = true; $("frGo").disabled = true; $("frPasteGo").disabled = true;
+  const say = (t) => { $("frWhere").textContent = t; };
+  let problem = "";
+  try {
+    // O que foi digitado à mão continua; só o que veio do mapa é medido de novo.
+    const km = Object.fromEntries(Object.entries(settings.frete.km).filter(([, v]) => v.src === "mao"));
+    await saveFrete({ store, km });
+    const names = settings.fees.map((f) => f.bairro);
+    const todo = names.filter((b) => !km[bairroKey(b)]);
+    const found = [];
+    for (let i = 0; i < todo.length; i += 1) {
+      say(`Procurando os bairros no mapa: ${i + 1} de ${todo.length}. Deixe esta tela aberta.`);
+      const t0 = Date.now();
+      const { point } = await api("/api/distancias", { method: "POST", body: JSON.stringify({ action: "achar", bairro: todo[i], others: names }) });
+      if (point) found.push({ bairro: todo[i], point });
+      await new Promise((ok) => setTimeout(ok, Math.max(0, 1200 - (Date.now() - t0)))); // limite do mapa grátis
+    }
+    say("Medindo o caminho pelas ruas…");
+    if (found.length) {
+      const r = await api("/api/distancias", { method: "POST", body: JSON.stringify({ action: "medir", store, points: found.map((x) => x.point) }) });
+      found.forEach((x, i) => { if (r.km[i]) km[bairroKey(x.bairro)] = { km: r.km[i], src: "mapa" }; });
+    }
+    await saveFrete({ store, km });
+    toast(`Pronto: ${found.length} de ${todo.length} bairros achados no mapa`);
+  } catch (error) { problem = error.message; toast(error.message, true); }
+  freteBusy = false; $("frGo").disabled = false; $("frPasteGo").disabled = false; renderFrete();
+  if (problem) say(problem);
+}
+$("frJump").addEventListener("click", () => $("frBox").scrollIntoView({ behavior: "smooth" }));
+$("frGo").addEventListener("click", () => {
+  if (!navigator.geolocation) { toast("Este aparelho não tem localização. Cole o ponto do Google Maps.", true); return; }
+  $("frWhere").textContent = "Pegando a sua localização…";
+  navigator.geolocation.getCurrentPosition(({ coords }) => {
+    if (coords.accuracy > 300) { $("frWhere").textContent = `Localização imprecisa (erro de ${Math.round(coords.accuracy)} m). Abra a Central no celular, dentro da loja, ou cole o ponto do Google Maps.`; return; }
+    measureFrete({ lat: coords.latitude, lng: coords.longitude, acc: coords.accuracy });
+  }, () => { $("frWhere").textContent = "Não deu para pegar a localização. Permita o acesso ou cole o ponto do Google Maps."; }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+});
+$("frPasteGo").addEventListener("click", () => {
+  const m = $("frPaste").value.match(/(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/);
+  const store = m && cleanLocation({ lat: m[1], lng: m[2] });
+  if (!store) { toast("Cole os números do Google Maps, por exemplo: -5.14560, -38.09810", true); return; }
+  measureFrete(store);
+});
+$("frBox").addEventListener("change", async (e) => {
+  const key = e.target.dataset.frkm;
+  if (!key && !["frKml", "frGas"].includes(e.target.id)) return;
+  if (freteBusy) { toast("Espere terminar de medir.", true); renderFrete(); return; }
+  const patch = { kmPerLiter: parseNum($("frKml").value), gas: parseNum($("frGas").value) };
+  if (key) {
+    const km = { ...settings.frete.km }; const v = parseNum(e.target.value);
+    if (v > 0) km[key] = { km: v, src: "mao" }; else delete km[key];
+    patch.km = km;
+  }
+  try { await saveFrete(patch); toast("Conta atualizada ✓"); } catch (error) { toast(error.message, true); }
+});
 
 async function saveSection(section, btn) {
   const ok = $(`ok-${section}`);

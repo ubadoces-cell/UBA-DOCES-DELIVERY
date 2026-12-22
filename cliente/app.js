@@ -1,7 +1,7 @@
 import { mountTabbar } from "/tabbar.js?v=1";
 import {
   DAY_NAMES, DEFAULT_SETTINGS, bairroMin, brl, buildOrder, cleanLocation, feeFor, findBairro, mapsUrl, normalizeSettings, paymentOptions, paymentText, phoneKey, storeStatus, whatsappText, PROMO_FIRST, CREDIT_MAX_CHANGE, isPixCode,
-} from "/shared/store.js?v=14";
+} from "/shared/store.js?v=15";
 
 // ---------- utilidades ----------
 const $ = (id) => document.getElementById(id);

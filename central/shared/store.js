@@ -60,6 +60,8 @@ export const DEFAULT_SETTINGS = {
   feeDiscount: 0,
   // Frete grátis no 1º pedido de cada cliente (o mesmo WhatsApp só ganha uma vez).
   firstOrderFree: true,
+  // Comparativo das taxas (só a Central vê): ponto da loja, consumo da moto, gasolina e km até cada bairro.
+  frete: { store: null, kmPerLiter: 49, gas: 6.8, km: {} },
   // Entregadores próprios: { id, name, pin }. O PIN nunca sai na configuração pública.
   drivers: [],
   // getDay(): 0 = domingo. [abre, fecha] em horas cheias; null = sem delivery.
@@ -172,6 +174,7 @@ export function normalizeSettings(raw) {
     freeDelivery: s.freeDelivery === undefined ? d.freeDelivery : Boolean(s.freeDelivery),
     feeDiscount: percent(s.feeDiscount ?? d.feeDiscount),
     firstOrderFree: s.firstOrderFree === undefined ? d.firstOrderFree : Boolean(s.firstOrderFree),
+    frete: cleanFrete(s.frete ?? d.frete),
     drivers,
     hours,
     groups,
@@ -179,10 +182,27 @@ export function normalizeSettings(raw) {
   };
 }
 
+function cleanFrete(f) {
+  const n = (v, min, max, fallback) => { const x = Number(v); return Number.isFinite(x) && x >= min && x <= max ? Math.round(x * 100) / 100 : fallback; };
+  const km = {};
+  for (const [bairro, v] of Object.entries(f?.km && typeof f.km === "object" ? f.km : {}).slice(0, 200)) {
+    const value = n(v?.km, 0.1, 200, 0);
+    if (value && bairroKey(bairro)) km[bairroKey(bairro)] = { km: value, src: v.src === "mapa" ? "mapa" : "mao" };
+  }
+  return { store: cleanLocation(f?.store), kmPerLiter: n(f?.kmPerLiter, 5, 150, 49), gas: n(f?.gas, 1, 30, 6.8), km };
+}
+
+// A taxa paga a gasolina? Conta ida e volta. ruim = não paga; apertada = sobra menos que o próprio gasto; boa = o resto.
+export function compareFee(fee, km, frete) {
+  const cost = (km * 2 / frete.kmPerLiter) * frete.gas;
+  const left = fee - cost;
+  return { cost: money(cost), left: Math.round(left * 100) / 100, level: left < 0 ? "ruim" : fee < cost * 2 ? "apertada" : "boa" };
+}
+
 // Configuração que pode ir para o navegador de qualquer um: entregadores sem PIN.
 // O Pix da loja também não vai: o cliente só recebe quando o entregador chega (api/track.js).
 export function publicSettings(settings) {
-  return { ...settings, pixKey: "", drivers: (settings.drivers || []).map(({ id, name }) => ({ id, name })) };
+  return { ...settings, frete: undefined, pixKey: "", drivers: (settings.drivers || []).map(({ id, name }) => ({ id, name })) };
 }
 
 // Etapas do pagamento quando o entregador chega (pay_stage). Texto curto para Central e cliente.

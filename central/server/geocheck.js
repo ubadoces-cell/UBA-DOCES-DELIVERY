@@ -3,7 +3,7 @@
 
 import { feeFor, findBairro } from "../shared/store.js";
 
-const norm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+export const norm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
   .replace(/\b(rua|r|avenida|av|travessa|tv|trav|alameda|al|rodovia|rod|estrada|praca|pca|vila|conjunto|cj|loteamento|bairro|sitio|de|da|do|das|dos|e)\b\.?/g, " ")
   .replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
 
