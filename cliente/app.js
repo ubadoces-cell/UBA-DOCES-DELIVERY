@@ -100,7 +100,8 @@ function syncSuper() {
   renderFeat(); renderMenu(); observeGroups(); applySearch(); renderBag(); if (!$("flow").hidden) renderFlow();
   if (removed) toast(`${removed} é só da 1ª compra e saiu da sacola.`);
 }
-const soonText = (m) => (m.superOff ? "Só na 1ª compra" : "Volta em breve");
+const soonText = (m) => (m.superOff ? "Só na 1ª compra" : "Aguarde, volta em breve!");
+const outTag = (m) => (m.available || m.superOff ? "" : '<span class="out-tag">Esgotado</span>');
 const superTag = (m) => (m.super ? '<span class="super-tag">🔥 Super promo · 1 por cliente, na 1ª compra</span>' : "");
 // ---------- crédito do troco ----------
 // Saldo deste WhatsApp (o servidor é quem manda; aqui só mostramos e descontamos na conta).
@@ -275,21 +276,24 @@ const priceHtml = (m) => (hasPromo(m) && m.combo ? `<span class="p-real">Preço 
 const priceLabel = (m) => (hasPromo(m) ? `de ${brl(m.price)} por ${brl(priceOf(m))}` : brl(m.price));
 
 function renderFeat() {
-  const picks = settings.menu.filter((m) => m.available).slice(0, 6);
+  // Os 6 primeiros que têm; o esgotado que estaria entre eles continua aparecendo, em cinza, no fim.
+  const have = settings.menu.filter((m) => m.available).slice(0, 6);
+  const last = settings.menu.indexOf(have.at(-1));
+  const picks = have.length ? [...have, ...settings.menu.slice(0, have.length < 6 ? undefined : last).filter((m) => !m.available && !m.superOff)] : [];
   $("featBlock").hidden = !picks.length;
-  $("feat").innerHTML = picks.map((m) => `<button type="button" class="feat-card" data-item="${m.id}">
-    <img src="${esc(m.img)}" alt="" width="150" height="150" loading="lazy">
-    <div class="fb"><div class="fn">${esc(m.cobertura)}</div><div class="fr">${esc(withText(m))}</div><div class="fp">${priceHtml(m)}</div></div></button>`).join("");
+  $("feat").innerHTML = picks.map((m) => `<button type="button" class="feat-card${m.available ? "" : " off"}" data-item="${m.id}">
+    ${outTag(m)}<img src="${esc(m.img)}" alt="" width="150" height="150" loading="lazy">
+    <div class="fb"><div class="fn">${esc(m.cobertura)}</div><div class="fr">${esc(withText(m))}</div><div class="fp">${m.available ? priceHtml(m) : `<span class="soon">${soonText(m)}</span>`}</div></div></button>`).join("");
 }
 
 function row(m) {
   const q = cart[m.id] || 0;
   return `<article class="row-item${m.available ? "" : " off"}" id="it-${m.id}" data-name="${esc(norm(`${m.cobertura} ${m.recheio}`))}">
-    <button type="button" class="ri-main" data-item="${m.id}" aria-label="${esc(itemName(m))}, ${m.available ? priceLabel(m) : "volta em breve"}">
+    <button type="button" class="ri-main" data-item="${m.id}" aria-label="${esc(itemName(m))}, ${m.available ? priceLabel(m) : m.superOff ? soonText(m) : `esgotado. ${soonText(m)}`}">
       <span class="ri-txt">${superTag(m)}<span class="ri-name">${esc(m.cobertura)}</span>
         <span class="ri-desc">${m.combo ? comboList(m) : `recheio de <em>${esc(m.recheio.toLowerCase())}</em>`}</span>
         ${m.available ? `<span class="ri-price">${priceHtml(m)}</span>` : `<span class="soon">${soonText(m)}</span>`}</span>
-      <span class="ri-ph"><img src="${esc(m.img)}" alt="" width="108" height="108" loading="lazy">${q ? `<span class="ri-qty">${q}</span>` : ""}</span>
+      <span class="ri-ph">${outTag(m)}<img src="${esc(m.img)}" alt="" width="108" height="108" loading="lazy">${q ? `<span class="ri-qty">${q}</span>` : ""}</span>
     </button>
     ${m.available ? `<button type="button" class="ri-add" data-quick="${m.id}" aria-label="Adicionar 1 ${esc(itemName(m))}">${PLUS}</button>` : ""}
   </article>`;
@@ -423,6 +427,7 @@ function openItem(id) {
   $("itImg").src = m.img; $("itImg").alt = m.combo ? itemName(m) : `Alfajor de ${m.cobertura} com recheio de ${m.recheio}`;
   $("itName").textContent = m.combo ? m.cobertura : itemName(m);
   if (m.combo) $("itDesc").innerHTML = superTag(m) + comboList(m); else $("itDesc").textContent = `Alfajor artesanal de ${m.cobertura.toLowerCase()} com recheio de ${m.recheio.toLowerCase()}. Feito à mão pela UBA.`;
+  $("itImg").classList.toggle("off", !m.available);
   if (m.available) $("itPrice").innerHTML = priceHtml(m); else $("itPrice").textContent = soonText(m);
   $("itNote").value = notes[id] || ""; noteCount();
   $("itNote").closest(".item-body").querySelector(".obs-label").hidden = !m.available;
@@ -437,7 +442,7 @@ function syncItemBar() {
   $("itMinus").disabled = sheetQty <= (inCart ? 0 : 1); $("itPlus").disabled = sheetQty >= maxQty(m);
   const add = $("itAdd");
   add.disabled = false;
-  if (!m.available) { $("itAddTxt").textContent = soonText(m); $("itAddTotal").textContent = ""; add.disabled = true; return; }
+  if (!m.available) { $("itAddTxt").textContent = m.superOff ? soonText(m) : "Esgotado agora"; $("itAddTotal").textContent = ""; add.disabled = true; return; }
   if (inCart && sheetQty === 0) { $("itAddTxt").textContent = "Remover da sacola"; $("itAddTotal").textContent = ""; return; }
   $("itAddTxt").textContent = inCart ? "Atualizar" : "Adicionar";
   $("itAddTotal").textContent = brl(priceOf(m) * sheetQty);
