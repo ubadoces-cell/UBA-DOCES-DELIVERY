@@ -738,7 +738,6 @@ input,textarea,select,[contenteditable]{-webkit-user-select:text;user-select:tex
 
 /* Combos */
 #comboModal{z-index:2147482000}.menu-acts{display:flex;gap:10px;flex-wrap:wrap}
-.combo-in{padding:0}
 .modal-in.item-in.combo-in{max-width:1080px;height:min(720px,calc(100dvh - 32px));display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) 370px;overflow:hidden;padding:0}
 .combo-in h2{grid-column:1/3;margin:0;padding:18px 64px 14px 24px;border-bottom:1px solid var(--edge)}
 .cb-pick{grid-row:2/4;min-height:0;display:flex;flex-direction:column;padding:16px 8px 0 24px}
@@ -772,3 +771,20 @@ input,textarea,select,[contenteditable]{-webkit-user-select:text;user-select:tex
 @media(max-width:900px){.menu-acts{width:100%}.menu-acts .btn{flex:1;width:auto!important;padding:13px 8px;font-size:14px}.mrow .cb-price{grid-column:3}.mrow .money.promo input::placeholder{font-size:11px}.mrow .money.promo span{padding-left:8px}.mrow .money.promo input{padding-left:5px;padding-right:2px}}
 .sw-sub{display:block;font-weight:500;font-size:12px;color:var(--muted)}.mrow small.cb-super{display:block;color:#ffcf3f;font-weight:700}
 @media(max-width:900px){.mrow.cb > div:first-of-type{grid-column:2/4}.mrow.cb .cb-price{grid-column:1/3;grid-row:2;padding-left:4px}.mrow.cb .money.promo{grid-row:2}.mrow.cb .avail{grid-row:3}.mrow.cb .medit{grid-row:3}}
+/* Editar sabor: foto de um lado, dados do outro */
+.modal-in.item-in.flavor-in{max-width:980px;height:min(660px,calc(100dvh - 32px));grid-template-columns:350px minmax(0,1fr)}
+.flavor-in .cb-pick{padding:16px 24px 18px;overflow-y:auto}.flavor-in .it-two{grid-template-columns:1fr 1fr;gap:14px}.flavor-in .it-del{margin-top:auto}
+.fl-photo{display:block;margin:0;border:1.5px dashed var(--accent-line);border-radius:18px;background:var(--accent-tint);cursor:pointer;overflow:hidden;color:var(--text)}.fl-photo:hover{border-color:var(--accent)}
+.modal-in.item-in .fl-photo img{display:block;width:100%;height:auto;aspect-ratio:1;max-width:none;margin:0;padding:0;border-radius:0;object-fit:cover}.modal-in.item-in .fl-photo img[hidden]{display:none}
+.fl-photo span{display:block;padding:14px;text-align:center}.fl-photo b{display:block;font-size:15px}.fl-photo small{font-size:12.5px;color:var(--muted);font-weight:500}.fl-photo img[hidden] + span{padding:110px 20px}
+.cb-vals #itReal.cut{text-decoration:line-through;color:var(--muted);font-size:15px}.cb-vals #itNow{color:var(--ok)}.flavor-in .cb-sum{margin-bottom:12px}
+@media(min-width:821px){.fl-sw{display:grid;grid-template-columns:1.25fr 1fr;gap:14px;align-items:start}}
+@media(max-width:820px){.flavor-in .cb-side{padding-top:20px}.flavor-in .cb-pick{overflow:visible}.fl-photo{display:flex;align-items:center}.modal-in.item-in .fl-photo img{width:112px;height:112px;flex:none}.fl-photo span{flex:1;text-align:left}.fl-photo img[hidden] + span{padding:24px 14px;text-align:center}.flavor-in .it-del{margin-top:12px}}
+/* Telas de ajuste no PC: aproveita a largura */
+@media(min-width:901px){
+  .view-two:not(.hidden){display:grid;grid-template-columns:1.35fr 1fr;gap:16px;align-items:start}.view-two > .head,.view-two > .savebar{grid-column:1/3}.view-two > .panel{margin:0}
+  .hours{display:grid;grid-template-columns:1fr 1fr;column-gap:36px}.hrow{grid-template-columns:78px 154px 1fr 1fr}
+}
+@media(max-width:820px){#itemModal{padding:0}.modal-in.item-in.flavor-in{max-width:none;height:100dvh}.flavor-in .cb-pick{padding:14px 16px 0}.flavor-in .it-two label small{display:none}}
+@media(min-width:901px){.hrow select{padding-left:11px;padding-right:22px;font-size:14px;background-position:calc(100% - 13px) 52%,calc(100% - 8px) 52%}}
+@media(max-width:900px){#view-loja .panel + .panel{margin-top:14px}}

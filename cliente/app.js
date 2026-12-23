@@ -1,7 +1,7 @@
 import { mountTabbar } from "/tabbar.js?v=1";
 import {
-  DAY_NAMES, DEFAULT_SETTINGS, bairroMin, brl, buildOrder, cleanLocation, feeFor, findBairro, mapsUrl, normalizeSettings, paymentOptions, itemTitle, paymentText, phoneKey, priceOf, storeStatus, whatsappText, PROMO_FIRST, CREDIT_MAX_CHANGE, isPixCode,
-} from "/shared/store.js?v=19";
+  DAY_NAMES, DEFAULT_SETTINGS, bairroMin, brl, buildOrder, cleanLocation, feeFor, findBairro, mapsUrl, normalizeSettings, paymentOptions, itemTitle, paymentText, phoneKey, priceOf, lineTotal, superPick, storeStatus, whatsappText, PROMO_FIRST, CREDIT_MAX_CHANGE, isPixCode,
+} from "/shared/store.js?v=20";
 
 // ---------- utilidades ----------
 const $ = (id) => document.getElementById(id);
@@ -86,10 +86,14 @@ async function checkEligibility(force = false) {
 // Quem decide é o servidor; aqui o combo só deixa de ser oferecido para quem já comprou.
 let buyer = { key: "", first: true };
 const boughtBefore = () => history.some((h) => h.status !== "cancelado") || (buyer.key !== "" && buyer.key === formKey() && !buyer.first);
-const maxQty = (m) => (m.super ? 1 : 200);
+const maxQty = (m) => (m.super && m.combo ? 1 : 200);
+// Alfajor com super promoção: 1 unidade leva o desconto; as outras, e quem já comprou, pagam o preço normal.
+const pickIn = (c) => (boughtBefore() ? "" : superPick(new Map(settings.menu.map((m) => [m.id, m])), Object.entries(c).map(([id, qty]) => ({ id, qty }))));
+const lineSum = (id, c = cart) => lineTotal(byId(id), c[id], pickIn(c) === id);
 function syncSuper() {
   const block = boughtBefore(); let changed = false; let removed = "";
   for (const m of settings.menu.filter((x) => x.super)) {
+    if (!m.combo) { if (Boolean(m.superOff) !== block) { m.superOff = block; changed = true; } continue; }
     const off = block && (m.available || m.superOff);
     if (off === Boolean(m.superOff)) continue;
     m.superOff = off; m.available = !off; changed = true;
@@ -100,9 +104,9 @@ function syncSuper() {
   renderFeat(); renderMenu(); observeGroups(); applySearch(); renderBag(); if (!$("flow").hidden) renderFlow();
   if (removed) toast(`${removed} é só da 1ª compra e saiu da sacola.`);
 }
-const soonText = (m) => (m.superOff ? "Só na 1ª compra" : "Aguarde, volta em breve!");
-const outTag = (m) => (m.available || m.superOff ? "" : '<span class="out-tag">Esgotado</span>');
-const superTag = (m) => (m.super ? '<span class="super-tag">🔥 Super promo · 1 por cliente, na 1ª compra</span>' : "");
+const soonText = (m) => (m.combo && m.superOff ? "Só na 1ª compra" : "Aguarde, volta em breve!");
+const outTag = (m) => (m.available || (m.combo && m.superOff) ? "" : '<span class="out-tag">Esgotado</span>');
+const superTag = (m) => (m.super && m.available && !(m.superOff && !m.combo) ? '<span class="super-tag">🔥 Super promo · 1 por cliente, na 1ª compra</span>' : "");
 // ---------- crédito do troco ----------
 // Saldo deste WhatsApp (o servidor é quem manda; aqui só mostramos e descontamos na conta).
 let credit = { key: "", value: 0 };
@@ -269,7 +273,7 @@ function renderCats() {
 }
 
 // Com desconto: preço novo em verde, o antigo cortado e quanto a pessoa economiza.
-const hasPromo = (m) => priceOf(m) < m.price;
+const hasPromo = (m) => priceOf(m) < m.price && !(m.superOff && !m.combo);
 const comboList = (m) => m.combo.map((p) => { const f = byId(p.id); return f ? `<span class="cb-it"><b>${p.qty}×</b> ${esc(itemName(f))}</span>` : ""; }).join("");
 // Combo: preço real cortado em cima e o preço do combo embaixo.
 const priceHtml = (m) => (hasPromo(m) && m.combo ? `<span class="p-real">Preço real <s>${brl(m.price)}</s></span><span class="p-new">${brl(priceOf(m))}</span> <span class="p-off">−${brl(m.price - priceOf(m))}</span>` : hasPromo(m) ? `<span class="p-new">${brl(priceOf(m))}</span> <s>${brl(m.price)}</s> <span class="p-off">−${brl(m.price - priceOf(m))}</span>` : brl(m.price));
@@ -285,13 +289,13 @@ function renderFeat() {
   $("featBlock").hidden = !picks.length;
   $("feat").innerHTML = picks.map((m) => `<button type="button" class="feat-card${m.available ? "" : " off"}" data-item="${m.id}">
     ${outTag(m)}<img src="${esc(m.img)}" alt="" width="150" height="150" loading="lazy">
-    <div class="fb"><div class="fn">${esc(m.cobertura)}</div><div class="fr">${esc(withText(m))}</div><div class="fp">${m.available ? priceHtml(m) : `<span class="soon">${soonText(m)}</span>`}</div></div></button>`).join("");
+    <div class="fb">${m.super && m.available && !m.superOff ? '<span class="super-tag">🔥 1ª compra</span>' : ""}<div class="fn">${esc(m.cobertura)}</div><div class="fr">${esc(withText(m))}</div><div class="fp">${m.available ? priceHtml(m) : `<span class="soon">${soonText(m)}</span>`}</div></div></button>`).join("");
 }
 
 function row(m) {
   const q = cart[m.id] || 0;
   return `<article class="row-item${m.available ? "" : " off"}" id="it-${m.id}" data-name="${esc(norm(`${m.cobertura} ${m.recheio}`))}">
-    <button type="button" class="ri-main" data-item="${m.id}" aria-label="${esc(itemName(m))}, ${m.available ? priceLabel(m) : m.superOff ? soonText(m) : `esgotado. ${soonText(m)}`}">
+    <button type="button" class="ri-main" data-item="${m.id}" aria-label="${esc(itemName(m))}, ${m.available ? priceLabel(m) : m.combo && m.superOff ? soonText(m) : `esgotado. ${soonText(m)}`}">
       <span class="ri-txt">${superTag(m)}<span class="ri-name">${esc(m.cobertura)}</span>
         <span class="ri-desc">${m.combo ? comboList(m) : `recheio de <em>${esc(m.recheio.toLowerCase())}</em>`}</span>
         ${m.available ? `<span class="ri-price">${priceHtml(m)}</span>` : `<span class="soon">${soonText(m)}</span>`}</span>
@@ -348,7 +352,7 @@ $("clearSearch").addEventListener("click", clearSearch);
 
 // ---------- sacola: contas ----------
 const count = () => Object.values(cart).reduce((s, n) => s + n, 0);
-const subtotal = () => Object.entries(cart).reduce((s, [id, n]) => s + priceOf(byId(id)) * n, 0);
+const subtotal = () => Object.entries(cart).reduce((s, [id]) => s + lineSum(id), 0);
 function bairroValue() { const v = $("f-bairro").value; return v === OTHER ? $("f-bairro-other").value.trim() : v; }
 function currentFee() { const b = bairroValue(); return b ? feeFor(settings, b) : null; }
 // Pedido mínimo do bairro escolhido (o mínimo geral é conferido no buildOrder).
@@ -378,7 +382,7 @@ function setQty(id, qty) {
   if (!m || !m.available) return;
   if (qty > maxQty(m)) toast("O super promocional é 1 por cliente.");
   qty = Math.max(0, Math.min(maxQty(m), qty));
-  if (qty && m.super && Object.keys(cart).some((k) => k !== id && byId(k)?.super)) { toast("Só dá para levar 1 super promocional. Tire o outro da sacola antes."); return; }
+  if (qty && m.super && m.combo && Object.keys(cart).some((k) => k !== id && byId(k)?.super && byId(k).combo)) { toast("Só dá para levar 1 super promocional. Tire o outro da sacola antes."); return; }
   if (qty) { cart[id] = qty; countStep("sacola"); } else { delete cart[id]; delete notes[id]; }
   save(CART_KEY, cart); save(NOTES_KEY, notes);
   refreshRow(id);
@@ -444,10 +448,10 @@ function syncItemBar() {
   $("itMinus").disabled = sheetQty <= (inCart ? 0 : 1); $("itPlus").disabled = sheetQty >= maxQty(m);
   const add = $("itAdd");
   add.disabled = false;
-  if (!m.available) { $("itAddTxt").textContent = m.superOff ? soonText(m) : "Esgotado agora"; $("itAddTotal").textContent = ""; add.disabled = true; return; }
+  if (!m.available) { $("itAddTxt").textContent = m.combo && m.superOff ? soonText(m) : "Esgotado agora"; $("itAddTotal").textContent = ""; add.disabled = true; return; }
   if (inCart && sheetQty === 0) { $("itAddTxt").textContent = "Remover da sacola"; $("itAddTotal").textContent = ""; return; }
   $("itAddTxt").textContent = inCart ? "Atualizar" : "Adicionar";
-  $("itAddTotal").textContent = brl(priceOf(m) * sheetQty);
+  $("itAddTotal").textContent = brl(lineSum(m.id, { ...cart, [m.id]: sheetQty }));
 }
 const noteCount = () => { $("itNoteCount").textContent = `${$("itNote").value.length}/100`; };
 $("itNote").addEventListener("input", noteCount);
@@ -632,14 +636,15 @@ function renderFlow() {
   next.disabled = empty || (step === 3 && !status.open);
 }
 
+const superNote = (m, n) => (!m.super || m.combo || boughtBefore() ? "" : pickIn(cart) !== m.id ? '<span class="ln-super">Preço normal: a super promo vale para 1 alfajor.</span>' : n > 1 ? '<span class="ln-super">🔥 Super promo em 1 unidade</span>' : '<span class="ln-super">🔥 Super promo</span>');
 function renderLines() {
   const entries = Object.entries(cart);
   $("emptyBag").hidden = entries.length > 0;
   $("lines").innerHTML = entries.map(([id, n]) => {
     const m = byId(id);
     return `<div class="line"><img src="${esc(m.img)}" alt="" width="56" height="56">
-      <div class="n">${esc(m.cobertura)}<small>${m.combo ? comboList(m) : `recheio de ${esc(m.recheio.toLowerCase())}`}</small>${notes[id] ? `<span class="ln-note">“${esc(notes[id])}”</span>` : ""}</div>
-      <div class="line-right"><span class="lp">${hasPromo(m) ? `<s>${brl(m.price * n)}</s> ` : ""}${brl(priceOf(m) * n)}</span>
+      <div class="n">${esc(m.cobertura)}<small>${m.combo ? comboList(m) : `recheio de ${esc(m.recheio.toLowerCase())}`}</small>${superNote(m, n)}${notes[id] ? `<span class="ln-note">“${esc(notes[id])}”</span>` : ""}</div>
+      <div class="line-right"><span class="lp">${lineSum(id) < m.price * n ? `<s>${brl(m.price * n)}</s> ` : ""}${brl(lineSum(id))}</span>
         <div class="qty"><button type="button" data-lminus="${id}" aria-label="Tirar um ${esc(itemName(m))}">${MINUS}</button><b>${n}</b><button type="button" data-lplus="${id}" aria-label="Pôr mais um ${esc(itemName(m))}">${PLUS}</button></div></div></div>`;
   }).join("");
 }
@@ -777,7 +782,7 @@ function browserLink() {
 function geoWaText() {
   const v = (id) => $(id).value.trim();
   const obs = Object.entries(notes).filter(([id, t]) => cart[id] && t).map(([id, t]) => `${itemName(byId(id))}: ${t}`).join(" | ");
-  return ["*Pedido UBA Delivery*", ...Object.entries(cart).map(([id, n]) => `${n}x ${itemName(byId(id))} (${brl(priceOf(byId(id)) * n)})`),
+  return ["*Pedido UBA Delivery*", ...Object.entries(cart).map(([id, n]) => `${n}x ${itemName(byId(id))} (${brl(lineSum(id))})`),
     `Subtotal: ${brl(subtotal())}`,
     v("f-name") && `Nome: ${v("f-name")}`,
     v("f-street") && `Endereço: ${v("f-street")}, ${v("f-number")}${v("f-complement") ? ` (${v("f-complement")})` : ""}`,
@@ -918,7 +923,9 @@ function syncPayment() {
 function readForm() {
   const f = new FormData($("form"));
   const itemNotes = Object.entries(notes).filter(([id]) => cart[id]).map(([id, t]) => `${itemName(byId(id))}: ${t}`);
+  const pick = byId(pickIn(cart));
   return {
+    superOk: Boolean(pick && !pick.combo),
     customer: {
       name: f.get("name"), phone: f.get("phone"), street: f.get("street"), number: f.get("number"),
       bairro: bairroValue(), complement: f.get("complement"), reference: "", location: myLoc,

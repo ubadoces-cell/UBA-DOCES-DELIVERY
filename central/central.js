@@ -1,4 +1,4 @@
-import { COMBO_GROUP, DAY_NAMES, FEES_CITY, PAY_STAGE_TEXT, TIME_ZONE, bairroKey, brl, compareFee, cleanLocation, collectInfo, mapsUrl, normalizeSettings, paymentText, storeStatus } from "/shared/store.js?v=16";
+import { COMBO_GROUP, DAY_NAMES, FEES_CITY, PAY_STAGE_TEXT, TIME_ZONE, bairroKey, brl, compareFee, cleanLocation, collectInfo, mapsUrl, normalizeSettings, paymentText, storeStatus } from "/shared/store.js?v=17";
 import { mountTabbar } from "/tabbar.js?v=2";
 import { createRinger } from "/music.js?v=1";
 import { installed, isIOS } from "/install.js?v=1";
@@ -1037,11 +1037,21 @@ function openItemForm(m = null) {
   $("itGroup").innerHTML = settings.groups.filter((g) => g.id !== COMBO_GROUP.id).map((g) => `<option value="${esc(g.id)}">${esc(g.title)}</option>`).join("") + `<option value="${NEW_GROUP}">+ Nova categoria</option>`;
   $("itGroup").value = m?.group || settings.groups.find((g) => g.id !== COMBO_GROUP.id)?.id || NEW_GROUP;
   $("itNew").value = ""; $("itNewBox").hidden = $("itGroup").value !== NEW_GROUP;
-  $("itAvail").checked = m ? m.available : true;
+  $("itAvail").checked = m ? m.available : true; $("itSuper").checked = Boolean(m?.super);
   $("itPhoto").value = ""; showPhoto(itemImg); $("itErr").textContent = "";
   $("itDel").hidden = !m; $("itDel").disabled = false; $("itDel").textContent = "Apagar este sabor"; delete $("itDel").dataset.sure;
-  $("itemModal").hidden = false; $("itemForm").scrollTop = 0;
+  syncItem(); $("itemModal").hidden = false; $("itemForm").scrollTop = 0; $("itemForm").querySelector(".cb-side").scrollTop = 0;
 }
+// Sugestões de desconto: de 10 em 10 centavos no alfajor e de 50 em 50 nos valores maiores.
+const tipsHtml = (real, now) => [10, 15, 20].map((pc) => { const step = real < 15 ? 10 : 50; return [pc, Math.floor((real * (100 - pc)) / step + 1e-6) * step / 100]; }).filter(([, v]) => v > 0 && v < real).map(([pc, v]) => `<button type="button" data-v="${v}"${v === now ? ' class="on"' : ""}>${pc}% a menos<b>${brl(v)}</b></button>`).join("");
+function syncItem() {
+  const price = parseNum($("itPrice").value); const promo = readPromo($("itPromo").value); const ok = promo > 0 && promo < price;
+  $("itErr").textContent = ""; $("itTips").innerHTML = price > 0 ? tipsHtml(price, promo) : "";
+  $("itReal").textContent = price > 0 ? brl(price) : "R$ 0,00"; $("itReal").classList.toggle("cut", ok); $("itNow").textContent = ok ? brl(promo) : "";
+  $("itHow").textContent = ok ? ($("itSuper").checked ? "1 por cliente, na 1ª compra" : `desconto de ${brl(price - promo)}`) : "sem desconto";
+}
+$("itemForm").addEventListener("input", syncItem);
+$("itTips").addEventListener("click", (e) => { const btn = e.target.closest("[data-v]"); if (btn) { $("itPromo").value = num(Number(btn.dataset.v)); syncItem(); } });
 const closeItemForm = () => { $("itemModal").hidden = true; };
 $("addItem").addEventListener("click", () => openItemForm());
 $("menuList").addEventListener("click", (e) => {
@@ -1102,6 +1112,7 @@ $("itemForm").addEventListener("submit", async (e) => {
   if (!recheio) return err("Falta o recheio.", "itRec");
   if (!(price > 0)) return err("Coloque o preço.", "itPrice");
   if (promo && promo >= price) return err("O preço com desconto precisa ser menor que o preço normal.", "itPromo");
+  if ($("itSuper").checked && !promo) return err("Para a super promoção, coloque o preço com desconto.", "itPromo");
   if (!itemImg && !itemPhoto) return err("Escolha a foto do sabor.");
   if (menu.some((m) => !m.combo && m.id !== itemId && slug(`${m.cobertura} ${m.recheio}`) === slug(`${cobertura} ${recheio}`))) return err("Esse sabor já está no cardápio.", "itCob");
   if (!itemId && menu.length >= 100) return err("O cardápio já tem 100 sabores. Apague algum antes.");
@@ -1119,7 +1130,7 @@ $("itemForm").addEventListener("submit", async (e) => {
   try {
     // A foto sobe uma vez só, mesmo se precisar tentar salvar de novo.
     if (itemPhoto) { itemImg = (await api("/api/foto", { method: "POST", body: JSON.stringify({ data: itemPhoto.split(",")[1] }) })).img; itemPhoto = null; }
-    const next = { id: itemId || freeId(slug(`${cobertura} ${recheio}`), menu.map((m) => m.id)), group, cobertura, recheio, price, promo, img: itemImg, available: $("itAvail").checked };
+    const next = { id: itemId || freeId(slug(`${cobertura} ${recheio}`), menu.map((m) => m.id)), group, cobertura, recheio, price, promo, img: itemImg, available: $("itAvail").checked, super: $("itSuper").checked };
     await saveMenu(itemId ? menu.map((m) => (m.id === itemId ? next : m)) : [...menu, next], groups, itemId ? "Sabor salvo ✓" : "Sabor adicionado ✓ Já aparece no site.");
   } catch (error) { err(error.message); }
   btn.disabled = false; btn.textContent = label;
@@ -1147,8 +1158,7 @@ function syncCombo() {
   $("cbSave").textContent = ok ? `O cliente economiza ${brl(real - price)}` : "";
   $("cbPicked").innerHTML = comboNow().map((p) => { const f = comboFlavors.find((m) => m.id === p.id); return f ? `<button type="button" data-id="${f.id}" data-d="-1" aria-label="Tirar um ${esc(f.cobertura)} com ${esc(f.recheio)}"${f.available ? "" : ' class="out"'}>${p.qty}× ${esc(f.cobertura)} + ${esc(f.recheio)}${f.available ? "" : " (esgotado)"}<i>−</i></button>` : ""; }).join("");
   // Sugestões de preço, de 50 em 50 centavos.
-  const tips = units > 1 ? [10, 15, 20].map((pc) => [pc, Math.floor(real * (100 - pc) / 50) / 2]).filter(([, v]) => v > 0 && v < real) : [];
-  $("cbTips").innerHTML = tips.map(([pc, v]) => `<button type="button" data-v="${v}"${v === price ? ' class="on"' : ""}>${pc}% a menos<b>${brl(v)}</b></button>`).join("");
+  $("cbTips").innerHTML = units > 1 ? tipsHtml(real, price) : "";
 }
 function openCombo(m = null) {
   // Os preços valem como estão na lista, mesmo antes de salvar.

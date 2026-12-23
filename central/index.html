@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@1,600&family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css?v=1.9.4">
-  <link rel="stylesheet" href="/style.css?v=23">
+  <link rel="stylesheet" href="/style.css?v=24">
 </head>
 <body>
   <!-- Abertura: some sozinha (só CSS). Aparece ao abrir o app, não a cada atualização da página. -->
@@ -130,7 +130,7 @@
       </section>
 
       <!-- LOJA -->
-      <section class="view hidden" id="view-loja">
+      <section class="view hidden view-two" id="view-loja">
         <header class="head"><div><h1>Loja e contato</h1><p class="muted">WhatsApp, chave Pix e aviso no topo do site. Taxas e bairros ficam em Loja › Taxas de entrega.</p></div></header>
         <div class="panel">
           <h2>Contato</h2>
@@ -139,6 +139,9 @@
           <label for="c-pix">Pix da loja (chave ou copia e cola)</label>
           <input id="c-pix" maxlength="500" placeholder="Para Pix na entrega">
           <p class="hint">O cliente só vê o Pix quando o entregador toca em Cheguei.</p>
+        </div>
+        <div class="panel">
+          <h2>Aviso</h2>
           <label for="c-notice">Aviso no topo do site</label>
           <input id="c-notice" maxlength="200" placeholder="Ex.: Hoje a entrega pode atrasar por causa da chuva">
           <p class="hint">Deixe vazio para não mostrar aviso.</p>
@@ -296,25 +299,34 @@
   </div>
 
   <div class="modal" id="itemModal" role="dialog" aria-modal="true" aria-labelledby="itemTitle" hidden>
-    <form class="modal-in item-in" id="itemForm" autocomplete="off" novalidate>
+    <form class="modal-in item-in combo-in flavor-in" id="itemForm" autocomplete="off" novalidate>
       <button class="close" type="button" id="itemClose" aria-label="Fechar">×</button>
       <h2 id="itemTitle">Novo sabor</h2>
-      <label class="it-photo" for="itPhoto"><img id="itPreview" alt="" hidden><span id="itPhotoTxt"><b>📷 Escolher foto</b><small>A foto é cortada em quadrado, pelo meio.</small></span></label>
-      <input type="file" id="itPhoto" accept="image/*" class="it-file">
-      <label for="itCob">Cobertura</label>
-      <input id="itCob" maxlength="60" placeholder="Ex.: Chocolate Branco">
-      <label for="itRec">Recheio</label>
-      <input id="itRec" maxlength="60" placeholder="Ex.: Doce de leite">
-      <div class="it-two">
-        <div><label for="itPrice">Preço</label><div class="money"><span>R$</span><input id="itPrice" inputmode="decimal" placeholder="8,00"></div></div>
-        <div><label for="itPromo">Preço com desconto <small>(opcional)</small></label><div class="money promo"><span>R$</span><input id="itPromo" inputmode="decimal" placeholder="sem"></div></div>
-      </div>
-      <label for="itGroup">Categoria</label><select id="itGroup"></select>
-      <div id="itNewBox" hidden><label for="itNew">Nome da categoria nova</label><input id="itNew" maxlength="60" placeholder="Ex.: Novidades"></div>
-      <label class="switch-row"><span class="switch"><input type="checkbox" id="itAvail" checked><i></i></span><span>Tem para vender agora</span></label>
-      <p class="it-err" id="itErr" role="alert"></p>
-      <button class="btn" type="submit" id="itSave">Adicionar ao cardápio</button>
-      <button class="ghost-sm it-del" type="button" id="itDel" hidden>Apagar este sabor</button>
+      <section class="cb-pick">
+        <p class="cb-step"><i>1</i>Foto</p>
+        <label class="fl-photo" for="itPhoto"><img id="itPreview" alt="" hidden><span id="itPhotoTxt"><b>📷 Escolher foto</b><small>A foto é cortada em quadrado, pelo meio.</small></span></label>
+        <input type="file" id="itPhoto" accept="image/*" class="it-file">
+        <button class="ghost-sm it-del" type="button" id="itDel" hidden>Apagar este sabor</button>
+      </section>
+      <section class="cb-side">
+        <p class="cb-step"><i>2</i>Sabor e preço</p>
+        <div class="it-two"><div><label for="itCob">Cobertura</label><input id="itCob" maxlength="60" placeholder="Ex.: Chocolate Branco"></div>
+          <div><label for="itRec">Recheio</label><input id="itRec" maxlength="60" placeholder="Ex.: Doce de leite"></div></div>
+        <div class="it-two">
+          <div><label for="itPrice">Preço</label><div class="money"><span>R$</span><input id="itPrice" inputmode="decimal" placeholder="8,00"></div></div>
+          <div><label for="itPromo">Com desconto <small>(opcional)</small></label><div class="money promo"><span>R$</span><input id="itPromo" inputmode="decimal" placeholder="sem"></div></div>
+        </div>
+        <div class="cb-tips" id="itTips"></div>
+        <label for="itGroup">Categoria</label><select id="itGroup"></select>
+        <div id="itNewBox" hidden><label for="itNew">Nome da categoria nova</label><input id="itNew" maxlength="60" placeholder="Ex.: Novidades"></div>
+        <div class="fl-sw"><label class="switch-row"><span class="switch"><input type="checkbox" id="itSuper"><i></i></span><span>⚡ Super promoção<small class="sw-sub">O desconto vale para 1 unidade, só na primeira compra do cliente. Nas outras, o preço é o normal.</small></span></label>
+        <label class="switch-row"><span class="switch"><input type="checkbox" id="itAvail" checked><i></i></span><span>Tem para vender agora</span></label></div>
+      </section>
+      <footer class="cb-foot">
+        <p class="it-err" id="itErr" role="alert"></p>
+        <div class="cb-sum"><span>No site<small id="itHow"></small></span><span class="cb-vals"><b id="itReal"></b><b id="itNow"></b></span></div>
+        <button class="btn" type="submit" id="itSave">Adicionar ao cardápio</button>
+      </footer>
     </form>
   </div>
 
@@ -418,6 +430,6 @@
   </div>
 
   <div id="printArea" class="print-only"></div>
-  <script type="module" src="/central.js?v=28"></script>
+  <script type="module" src="/central.js?v=29"></script>
 </body>
 </html>

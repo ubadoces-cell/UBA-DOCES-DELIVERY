@@ -62,3 +62,20 @@ test("super promocional: 1 por cliente e só na primeira compra", async () => {
   assert.equal((await call(orders, { query: { primeiro: "88999990002" } })).data.first, false);
   assert.equal((await call(orders, { query: { primeiro: "88999990003" } })).data.first, true);
 });
+
+test("alfajor com super promoção: 1 unidade com desconto na 1ª compra, o resto no preço normal", async () => {
+  await call(config, { method: "PUT", token: "teste", body: { menuDiff: { edit: { chocolate_doce: { promo: 5, super: true }, pistache_nutella: { promo: 6, super: true } } } } });
+  const two = [{ id: "chocolate_doce", qty: 2 }, { id: "pistache_nutella", qty: 2 }];
+  const a = await buy("88999990020", two);
+  assert.equal(a.code, 201); // só o de maior desconto (9 -> 6), em 1 unidade
+  assert.deepEqual(a.data.order.items.map((i) => i.total), [14, 15]);
+  const b = await buy("88999990020", two);
+  assert.equal(b.code, 201); assert.equal(b.data.order.subtotal, 32); // já comprou: preço normal, sem travar
+  const c = await call(orders, { method: "POST", body: { superOk: true, customer: { ...customer, phone: "88999990020" }, items: two, payment: { method: "pix" } } });
+  assert.match(c.data.error, /primeira compra/); // viu o preço promocional: avisa em vez de cobrar mais
+  const d = await buy("88999990021", [{ id: "chocolate_doce", qty: 1 }]);
+  assert.equal(d.data.order.items[0].price, 5); assert.equal(d.data.order.subtotal, 5);
+  await call(config, { method: "PUT", token: "teste", body: { menuDiff: { edit: { chocolate_doce: { promo: 0 } } } } });
+  const { settings } = (await call(config, {})).data;
+  assert.equal(settings.menu.find((m) => m.id === "chocolate_doce").super, false);
+});

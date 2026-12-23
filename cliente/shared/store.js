@@ -163,7 +163,8 @@ export function normalizeSettings(raw) {
       promo: money(m?.promo, 0) < money(m?.price, 0) ? money(m?.promo, 0) : 0,
       img: /^(\/assets\/img\/[a-z0-9_.-]+|\/api\/foto\?id=[a-z0-9_-]{8,40})$/i.test(String(m?.img || "")) ? String(m.img) : "/assets/img/logo.png",
       available: m?.available !== false,
-      ...(Array.isArray(m?.combo) ? { combo: comboParts(m.combo), on: (m.on ?? m.available) !== false, offer: money(m?.promo, 0), auto: m.auto === true, super: m.super === true } : {}),
+      ...(Array.isArray(m?.combo) ? { combo: comboParts(m.combo), on: (m.on ?? m.available) !== false, offer: money(m?.promo, 0), auto: m.auto === true, super: m.super === true }
+        : { super: m?.super === true && money(m?.promo, 0) > 0 && money(m?.promo, 0) < money(m?.price, 0) }),
     }))
     .filter((m) => m.id && !seen.has(m.id) && seen.add(m.id) && groupIds.has(m.group) && (m.price > 0 || m.combo?.length))
     .slice(0, 100));
@@ -389,14 +390,18 @@ export function buildOrder(settings, input, { pixOnline = false, firstOrder = fa
     if (!m.available) { errors.push(`${m.combo ? m.cobertura : itemTitle(m)} está esgotado agora.`); continue; }
     qty.set(m.id, Math.min(200, (qty.get(m.id) || 0) + n));
   }
+  const pick = superPick(byId, [...qty].map(([id, n]) => ({ id, qty: n })));
   const items = [...qty].map(([id, n]) => {
     const m = byId.get(id);
-    return { id, name: itemTitle(m), qty: n, price: priceOf(m), total: money(priceOf(m) * n) };
+    const picked = firstBuy && id === pick; const total = lineTotal(m, n, picked);
+    return { id, name: itemTitle(m), qty: n, price: m.super && !m.combo && !(picked && n === 1) ? m.price : priceOf(m), total };
   });
   if (!items.length) errors.push("Seu carrinho está vazio.");
-  const supers = items.filter((i) => byId.get(i.id).super);
+  const supers = items.filter((i) => byId.get(i.id).super && byId.get(i.id).combo);
   if (supers.length && !firstBuy) errors.push(`${byId.get(supers[0].id).cobertura} é só para a primeira compra. Tire da sacola para continuar.`);
   else if (supers.reduce((s, i) => s + i.qty, 0) > 1) errors.push("O super promocional é 1 por cliente. Deixe só 1 na sacola.");
+  // O cliente viu o preço da super promoção, mas não tem direito: não cobra mais caro sem ele ver.
+  if (body.superOk === true && !firstBuy && items.some((i) => byId.get(i.id).super && !byId.get(i.id).combo)) errors.push("A super promoção é só para a primeira compra. Confira o novo total e envie de novo.");
   const count = items.reduce((s, i) => s + i.qty * unitsOf(byId.get(i.id)), 0);
   if (count > 300) errors.push("Para pedidos acima de 300 alfajores, chame a gente no WhatsApp.");
 
@@ -466,6 +471,15 @@ export function buildOrder(settings, input, { pixOnline = false, firstOrder = fa
 // "Pix copia e cola" (código comprido) ou uma chave comum?
 export const isPixCode = (key) => /^000201/.test(String(key || ""));
 // Quanto o alfajor custa agora: o preço com desconto, quando tem.
+// Super promoção: 1 unidade por cliente, só na primeira compra. No combo, sem ela não dá para comprar;
+// no alfajor, o sabor continua à venda pelo preço normal. Se houver vários na sacola, vale o de maior desconto.
+// items: [{ id, qty }]. Devolve o id que leva a super promoção, ou "".
+export function superPick(byId, items) {
+  const list = items.map((i) => byId.get(i.id)).filter((m) => m?.super && m.available);
+  const combo = list.find((m) => m.combo);
+  return (combo || list.sort((a, b) => (b.price - b.promo) - (a.price - a.promo))[0])?.id || "";
+}
+export const lineTotal = (m, qty, picked) => money(m.super && !m.combo ? m.price * qty - (picked ? m.price - priceOf(m) : 0) : priceOf(m) * qty, 0);
 export const priceOf = (m) => (m?.promo > 0 && m.promo < m.price ? m.promo : m?.price || 0);
 export const brl = (n) => `R$ ${Number(n || 0).toFixed(2).replace(".", ",")}`;
 export const PAY_LABEL = { pix_online: "Pix pelo site", pix: "Pix na entrega", dinheiro: "Dinheiro", cartao: "Cartão na maquininha", credito: "Crédito do app" };

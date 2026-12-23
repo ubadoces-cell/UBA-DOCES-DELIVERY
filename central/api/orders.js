@@ -46,9 +46,9 @@ async function create(req, res, sql) {
     JSON.stringify(order.payment), order.notes, JSON.stringify([{ status: "novo", at: new Date().toISOString() }]), order.promo, order.creditUsed,
   ]);
   const id = rows[0].id;
-  if (wantsSuper && await hasEarlierOrder(sql, order.customer.phone, id)) {
+  if (firstBuy && await hasEarlierOrder(sql, order.customer.phone, id)) {
     await sql.query(`DELETE FROM delivery_orders WHERE id=$1`, [id]);
-    throw httpError(409, "O super promocional é só para a primeira compra. Tire da sacola para continuar.");
+    throw httpError(409, "A super promoção é só para a primeira compra. Confira a sacola e envie de novo.");
   }
   if (order.creditUsed > 0 && !(await spendCredit(sql, id, order.customer.phone, order.creditUsed))) {
     // Dois pedidos ao mesmo tempo gastaram o mesmo crédito: este perde e o cliente refaz com o saldo certo.
