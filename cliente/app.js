@@ -160,7 +160,31 @@ function forgetBefore(resetAt) {
   save(RESET_KEY, resetAt);
 }
 
+// ---------- movimento do site ----------
+// Conta uma vez por visita em que etapa a pessoa chegou. Vai só o nome da etapa, nada da pessoa.
+function countStep(passo) {
+  try {
+    const seen = JSON.parse(sessionStorage.getItem("uba-passos") || "[]");
+    if (seen.includes(passo)) return;
+    sessionStorage.setItem("uba-passos", JSON.stringify([...seen, passo]));
+    fetch("/api/passos", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ passo }) }).catch(() => {});
+  } catch { /* contagem nunca atrapalha o pedido */ }
+}
+// Veio do Instagram pelo botão "abrir no navegador": a sacola continua de onde parou.
+function bagFromLink() {
+  const raw = new URLSearchParams(location.search).get("sacola");
+  if (!raw) return false;
+  window.history.replaceState(null, "", location.pathname);
+  let any = false;
+  for (const part of raw.split(",").slice(0, 60)) {
+    const [id, n] = part.split(":"); const qty = Math.min(200, Math.trunc(Number(n)));
+    if (byId(id)?.available && qty > 0) { cart[id] = qty; any = true; }
+  }
+  return any;
+}
+
 // ---------- início ----------
+let cameWithBag = false;
 async function boot() {
   try {
     const r = await fetch("/api/config", { cache: "no-store" });
@@ -171,11 +195,13 @@ async function boot() {
     pixOnline = Boolean(data.pixOnline);
   } catch { online = false; }
   status = storeStatus(settings);
+  cameWithBag = bagFromLink(); countStep("abriu"); if (inApp) countStep("abriu_rede");
   for (const id of Object.keys(cart)) { const m = byId(id); if (!m || !m.available) { delete cart[id]; delete notes[id]; } }
   save(CART_KEY, cart); save(NOTES_KEY, notes);
   renderStore(); renderCats(); renderFeat(); renderMenu(); fillBairros(); fillMe(); renderProfile(); renderBag(); renderOrders();
   observeGroups();
-  renderPromoChip(); checkEligibility(); refreshCredit(); maybePromo();
+  renderPromoChip(); checkEligibility(); refreshCredit();
+  if (cameWithBag && count()) { countStep("sacola"); openFlow("order"); } else maybePromo();
   refreshOrders();
   // 30 s normalmente; a cada 6 s quando o pedido já saiu (para o aviso de chegada aparecer na hora).
   let polls = 0;
@@ -314,7 +340,7 @@ function setQty(id, qty) {
   const m = byId(id);
   if (!m || !m.available) return;
   qty = Math.max(0, Math.min(200, qty));
-  if (qty) cart[id] = qty; else { delete cart[id]; delete notes[id]; }
+  if (qty) { cart[id] = qty; countStep("sacola"); } else { delete cart[id]; delete notes[id]; }
   save(CART_KEY, cart); save(NOTES_KEY, notes);
   refreshRow(id);
   renderBag();
@@ -538,6 +564,7 @@ function goStep(s, backwards = false) {
   $("form").scrollTop = 0;
   renderFlow();
   // Pega a localização na hora, uma vez por pedido (o celular pede a permissão sozinho).
+  if (mode === "order" && s >= 2) countStep(s === 2 ? "entrega" : "pagamento");
   if (s >= 2 && !geoAsked) { geoAsked = true; askGeo(); }
   if (s === 2) {
     const first = [...document.querySelectorAll('.step[data-step="2"] input')].find((i) => !i.value && !i.classList.contains("hidden"));
@@ -553,6 +580,7 @@ function renderFlow() {
     const n = Number(d.dataset.s); d.classList.toggle("ok", n < step); d.classList.toggle("cur", n === step);
   });
   renderLines(); renderTotals(); syncPayment();
+  renderGeoHelp($("geoBox").classList.contains("err"));
   if (step === 3) renderAddr();
   const next = $("next");
   const empty = !count();
@@ -695,7 +723,38 @@ $("f-bairro-other").addEventListener("input", renderFlow);
 // ---------- localização (GPS) ----------
 let myLoc = null;
 let geoAsked = false;
+// Aberto por dentro do Instagram, Facebook etc.: lá a localização costuma ser bloqueada.
+const inApp = /Instagram|FBAN|FBAV|FB_IAB|TikTok|musical_ly|Line\/|WhatsApp|; wv\)/i.test(navigator.userAgent);
+const onIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+// Leva a sacola junto no endereço (só os sabores e as quantidades, nenhum dado da pessoa).
+function browserLink() {
+  const bag = Object.entries(cart).map(([id, n]) => `${id}:${n}`).join(",");
+  const path = `${location.host}/${bag ? `?sacola=${encodeURIComponent(bag)}` : ""}`;
+  return onIOS ? `x-safari-https://${path}`
+    : `intent://${path}#Intent;scheme=https;action=android.intent.action.VIEW;S.browser_fallback_url=${encodeURIComponent(`https://${path}`)};end`;
+}
+// Pedido por escrito para quem não consegue marcar a localização; a pessoa manda o ponto pelo próprio WhatsApp.
+function geoWaText() {
+  const v = (id) => $(id).value.trim();
+  const obs = Object.entries(notes).filter(([id, t]) => cart[id] && t).map(([id, t]) => `${itemName(byId(id))}: ${t}`).join(" | ");
+  return ["*Pedido UBA Delivery*", ...Object.entries(cart).map(([id, n]) => `${n}x ${itemName(byId(id))} (${brl(byId(id).price * n)})`),
+    `Subtotal: ${brl(subtotal())}`,
+    v("f-name") && `Nome: ${v("f-name")}`,
+    v("f-street") && `Endereço: ${v("f-street")}, ${v("f-number")}${v("f-complement") ? ` (${v("f-complement")})` : ""}`,
+    bairroValue() && `Bairro: ${bairroValue()}`, obs && `Obs.: ${obs}`,
+    "Não consegui marcar a localização no site. Vou mandar por aqui."].filter(Boolean).join("\n");
+}
+function renderGeoHelp(show) {
+  const wa = Boolean(settings.whatsapp && mode !== "profile" && count() && status.open);
+  $("geoHelp").hidden = !show || !(inApp || wa);
+  $("geoOpen").hidden = !inApp; $("geoWa").hidden = !wa;
+  $("geoOpen").textContent = onIOS ? "Abrir no Safari e continuar" : "Abrir no navegador e continuar";
+}
+$("geoOpen").addEventListener("click", () => { $("geoOpen").href = browserLink(); countStep("navegador"); });
+$("geoWa").addEventListener("click", () => { $("geoWa").href = `https://wa.me/${settings.whatsapp}?text=${encodeURIComponent(geoWaText())}`; countStep("whatsapp"); });
+$("geoOpen").href = $("geoWa").href = "#";
 function renderGeo(state, msg) {
+  renderGeoHelp(state === "err");
   const box = $("geoBox"), ok = !!myLoc && !state;
   box.classList.toggle("ok", ok); box.classList.toggle("busy", state === "busy"); box.classList.toggle("err", state === "err");
   $("geoActs").hidden = !ok;
@@ -721,10 +780,10 @@ function askGeo() {
       if (myLoc) saveMe();
       if (step === 3) renderAddr();
     },
-    (err) => renderGeo("err", err.code === 1
+    (err) => { countStep("gps_falhou"); renderGeo("err", inApp ? `Este app não liberou a localização. Toque no botão abaixo e a sua sacola vai junto. Se não abrir, toque em ${onIOS ? "•••" : "⋮"} no canto da tela e escolha abrir no navegador.` : err.code === 1
       ? (isIOS ? "Você não permitiu. No iPhone: Ajustes › Privacidade › Serviços de Localização › Safari › Ao Usar o App. Depois toque aqui de novo."
         : "Você não permitiu. Toque no cadeado ao lado do endereço do site, libere a Localização e toque aqui de novo.")
-      : "Ligue a localização (GPS) do celular e toque aqui de novo."),
+      : "Ligue a localização (GPS) do celular e toque aqui de novo."); },
     { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 },
   );
 }
@@ -887,6 +946,7 @@ async function submit() {
     if (r.status === 503) throw Object.assign(new Error("offline"), { offline: true });
     if (r.status === 409 && data.suggest) { askBairro(data.suggest); return; }
     if (!r.ok) throw new Error(data.error || "Não deu pra enviar agora. Tente de novo.");
+    countStep("pedido");
     const entry = { id: data.id, token: data.token, order: data.order, at: data.createdAt, pix: data.pix, status: "novo" };
     history = [entry, ...history.filter((h) => h.id !== entry.id)].slice(0, 20);
     save(HIST_KEY, history); save(LAST_KEY, entry);

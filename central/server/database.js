@@ -18,7 +18,7 @@ export function database() {
 let schemaReady = null;
 export function ensureSchema(sql) {
   if (!schemaReady) {
-    schemaReady = (async () => {
+    const create = async () => {
       await sql.query(`CREATE TABLE IF NOT EXISTS delivery_settings (
         id INTEGER PRIMARY KEY,
         data JSONB NOT NULL,
@@ -107,7 +107,18 @@ export function ensureSchema(sql) {
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         last_ok_at TIMESTAMPTZ
       )`, []);
-    })().catch((error) => { schemaReady = null; throw error; });
+      // Movimento do site: só contagem por dia e etapa, sem nenhum dado do cliente.
+      await sql.query(`CREATE TABLE IF NOT EXISTS delivery_steps (
+        day DATE NOT NULL,
+        step TEXT NOT NULL,
+        n INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (day, step)
+      )`, []);
+    };
+    // Duas aberturas ao mesmo tempo podem criar a mesma tabela: quem perdeu tenta de novo e já encontra pronta.
+    const raced = (error) => ["23505", "42P07", "42710"].includes(error?.code);
+    schemaReady = create().catch((error) => { if (raced(error)) return create(); throw error; })
+      .catch((error) => { schemaReady = null; throw error; });
   }
   return schemaReady;
 }

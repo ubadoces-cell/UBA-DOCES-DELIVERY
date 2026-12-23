@@ -77,6 +77,14 @@ $("logout").addEventListener("click", logout);
 
 // ---------- configurações ----------
 $("openConfig").addEventListener("click", () => showView("config"));
+const STEP_ROWS = [["abriu", "Abriram o site"], ["abriu_rede", "…por dentro do Instagram ou outro app"], ["sacola", "Puseram algo na sacola"], ["entrega", "Foram para o endereço"],
+  ["gps_falhou", "Não conseguiram marcar a localização"], ["pagamento", "Chegaram no pagamento"], ["pedido", "Fizeram o pedido"], ["whatsapp", "Pediram pelo WhatsApp"]];
+async function loadSteps() {
+  try {
+    const { passos } = await api("/api/passos");
+    $("stepsBody").innerHTML = STEP_ROWS.map(([k, label]) => `<tr class="st-${k}"><td>${label}</td><td>${passos[k]?.today || 0}</td><td>${passos[k]?.week || 0}</td></tr>`).join("");
+  } catch (error) { $("stepsBody").innerHTML = `<tr><td colspan="3">${esc(error.message)}</td></tr>`; }
+}
 async function loadZero() {
   $("zWord").value = ""; $("zGo").disabled = true; $("zInfo").textContent = "Contando…";
   try {
@@ -607,7 +615,7 @@ function showView(next) {
   window.scrollTo(0, 0);
   tabbar?.refresh();
   if (view === "mapa") openMap();
-  if (view === "config") { loadZero(); renderPush(); }
+  if (view === "config") { loadZero(); renderPush(); loadSteps(); }
 }
 const showBoard = (b) => { board = b; showView("pedidos"); renderOrders(); };
 

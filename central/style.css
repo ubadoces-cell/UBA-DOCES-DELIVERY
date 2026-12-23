@@ -707,3 +707,8 @@ input,textarea,select,[contenteditable]{-webkit-user-select:text;user-select:tex
 #instModal{z-index:2147482600}
 @media(max-width:480px){#logout{display:none}.store-state b{font-size:12.5px}.store-mode button{padding:8px 8px;font-size:11px}}
 @media(max-width:480px){.store-state{gap:7px;padding-left:11px}.store-mode button{padding:8px 7px;font-size:10.5px}}
+
+/* Movimento do site */
+.cfg-steps table{width:100%;border-collapse:collapse;font-size:14px}.cfg-steps th{font-size:11.5px;color:var(--muted);text-align:left;padding:6px 0}
+.cfg-steps td{padding:9px 0;border-top:1px solid rgba(201,182,255,.14)}.cfg-steps :is(th,td):not(:first-child){text-align:right;width:62px;font-variant-numeric:tabular-nums}.cfg-steps td:not(:first-child){font-weight:800}
+.cfg-steps .st-pedido td{color:var(--ok)}.cfg-steps .st-gps_falhou td{color:#ffcf3f}

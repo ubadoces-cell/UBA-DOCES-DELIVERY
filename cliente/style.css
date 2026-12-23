@@ -892,3 +892,7 @@ html:not([data-tema="escuro"]) .ubt-item:focus-visible{box-shadow:0 0 0 2px rgba
 html[data-tema="escuro"] .btn-ghost{color:#d9ccff}
 /* Pix copia e cola: verde para chamar atenção (pedido do CHICABA) */
 .btn-ghost.ah-copy,html[data-tema="escuro"] .btn-ghost.ah-copy{background:#25d366;color:#053d1f;box-shadow:0 8px 20px -10px rgba(37,211,102,.8)}
+
+/* Não deu para marcar a localização: saída para não perder o pedido */
+.geo-help{display:grid;gap:8px;padding:0 14px 14px}.geo-help[hidden],.geo-help [hidden]{display:none}
+.geo-help a{margin:0;text-align:center;text-decoration:none;display:flex;align-items:center;justify-content:center}

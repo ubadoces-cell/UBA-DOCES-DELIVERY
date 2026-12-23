@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@1,600&family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css?v=1.9.4">
-  <link rel="stylesheet" href="/style.css?v=18">
+  <link rel="stylesheet" href="/style.css?v=19">
 </head>
 <body>
   <!-- Abertura: some sozinha (só CSS). Aparece ao abrir o app, não a cada atualização da página. -->
@@ -244,6 +244,11 @@
             <p id="pwMsg" role="status"></p>
             <button class="btn" type="submit" id="pwGo">Trocar senha</button>
           </form>
+          <div class="panel cfg-steps">
+            <h2>Movimento do site</h2>
+            <p class="hint">Quantas visitas chegaram em cada etapa. As suas visitas também contam.</p>
+            <table><thead><tr><th scope="col">Etapa</th><th scope="col">Hoje</th><th scope="col">7 dias</th></tr></thead><tbody id="stepsBody"></tbody></table>
+          </div>
           <div class="panel cfg-push">
             <h2>Avisos neste aparelho</h2>
             <p id="pushTxt"></p>
@@ -359,6 +364,6 @@
   </div>
 
   <div id="printArea" class="print-only"></div>
-  <script type="module" src="/central.js?v=22"></script>
+  <script type="module" src="/central.js?v=23"></script>
 </body>
 </html>
