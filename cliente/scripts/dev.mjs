@@ -16,8 +16,8 @@ createServer(async (req, res) => {
       method: req.method, headers: { "content-type": req.headers["content-type"] || "application/json" }, body: body || undefined,
     }).catch(() => null);
     if (!r) { res.statusCode = 503; return res.end('{"error":"Central fora do ar"}'); }
-    res.statusCode = r.status; res.setHeader("Content-Type", "application/json");
-    return res.end(await r.text());
+    res.statusCode = r.status; res.setHeader("Content-Type", r.headers.get("content-type") || "application/json");
+    return res.end(Buffer.from(await r.arrayBuffer()));
   }
   let path = normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, "");
   if (path.endsWith("/")) path += "index.html";

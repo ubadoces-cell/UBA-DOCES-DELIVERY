@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@1,600&family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css?v=1.9.4">
-  <link rel="stylesheet" href="/style.css?v=19">
+  <link rel="stylesheet" href="/style.css?v=20">
 </head>
 <body>
   <!-- Abertura: some sozinha (só CSS). Aparece ao abrir o app, não a cada atualização da página. -->
@@ -124,7 +124,7 @@
 
       <!-- CARDÁPIO -->
       <section class="view hidden" id="view-cardapio">
-        <header class="head"><div><h1>Cardápio</h1><p class="muted">Acabou um sabor? Desligue o botão. No site ele aparece como "Volta em breve".</p></div></header>
+        <header class="head"><div><h1>Cardápio</h1><p class="muted">Acabou um sabor? Desligue o botão. No site ele aparece como "Volta em breve".</p></div><button class="btn" type="button" id="addItem">+ Adicionar sabor</button></header>
         <div class="panel"><div class="menu-list" id="menuList"></div></div>
         <div class="savebar"><span class="saved" id="ok-cardapio"></span><button class="btn" data-save="cardapio">Salvar cardápio</button></div>
       </section>
@@ -295,6 +295,28 @@
     <div id="tabbarHost"></div>
   </div>
 
+  <div class="modal" id="itemModal" role="dialog" aria-modal="true" aria-labelledby="itemTitle" hidden>
+    <form class="modal-in item-in" id="itemForm" autocomplete="off" novalidate>
+      <button class="close" type="button" id="itemClose" aria-label="Fechar">×</button>
+      <h2 id="itemTitle">Novo sabor</h2>
+      <label class="it-photo" for="itPhoto"><img id="itPreview" alt="" hidden><span id="itPhotoTxt"><b>📷 Escolher foto</b><small>A foto é cortada em quadrado, pelo meio.</small></span></label>
+      <input type="file" id="itPhoto" accept="image/*" class="it-file">
+      <label for="itCob">Cobertura</label>
+      <input id="itCob" maxlength="60" placeholder="Ex.: Chocolate Branco">
+      <label for="itRec">Recheio</label>
+      <input id="itRec" maxlength="60" placeholder="Ex.: Doce de leite">
+      <div class="it-two">
+        <div><label for="itPrice">Preço</label><div class="money"><span>R$</span><input id="itPrice" inputmode="decimal" placeholder="8,00"></div></div>
+        <div><label for="itGroup">Categoria</label><select id="itGroup"></select></div>
+      </div>
+      <div id="itNewBox" hidden><label for="itNew">Nome da categoria nova</label><input id="itNew" maxlength="60" placeholder="Ex.: Novidades"></div>
+      <label class="switch-row"><span class="switch"><input type="checkbox" id="itAvail" checked><i></i></span><span>Tem para vender agora</span></label>
+      <p class="it-err" id="itErr" role="alert"></p>
+      <button class="btn" type="submit" id="itSave">Adicionar ao cardápio</button>
+      <button class="ghost-sm it-del" type="button" id="itDel" hidden>Apagar este sabor</button>
+    </form>
+  </div>
+
   <div class="modal" id="instModal" role="dialog" aria-modal="true" aria-labelledby="instTitle" hidden>
     <div class="modal-in inst-in">
       <button class="close" type="button" id="instClose" aria-label="Fechar">×</button>
@@ -364,6 +386,6 @@
   </div>
 
   <div id="printArea" class="print-only"></div>
-  <script type="module" src="/central.js?v=23"></script>
+  <script type="module" src="/central.js?v=24"></script>
 </body>
 </html>

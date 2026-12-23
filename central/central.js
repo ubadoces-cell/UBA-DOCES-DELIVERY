@@ -1,4 +1,4 @@
-import { DAY_NAMES, FEES_CITY, PAY_STAGE_TEXT, TIME_ZONE, bairroKey, brl, compareFee, cleanLocation, collectInfo, mapsUrl, normalizeSettings, paymentText, storeStatus } from "/shared/store.js?v=13";
+import { DAY_NAMES, FEES_CITY, PAY_STAGE_TEXT, TIME_ZONE, bairroKey, brl, compareFee, cleanLocation, collectInfo, mapsUrl, normalizeSettings, paymentText, storeStatus } from "/shared/store.js?v=14";
 import { mountTabbar } from "/tabbar.js?v=2";
 import { createRinger } from "/music.js?v=1";
 import { installed, isIOS } from "/install.js?v=1";
@@ -964,6 +964,7 @@ function renderSettings() {
       <div><b>${esc(m.cobertura)}</b><small>recheio de ${esc(m.recheio.toLowerCase())}</small></div>
       <div class="money"><span>R$</span><input data-k="price" inputmode="decimal" value="${esc(num(m.price))}" aria-label="Preço"></div>
       <label class="avail"><span class="switch"><input type="checkbox" data-k="available" ${m.available ? "checked" : ""}><i></i></span><span class="lbl">${m.available ? "Tem" : "Esgotado"}</span></label>
+      <button type="button" class="ghost-sm medit" data-edit="${m.id}" aria-label="Editar ${esc(m.cobertura)} com ${esc(m.recheio)}">✏️ Editar</button>
     </div>`).join("");
   }).join("");
 
@@ -995,6 +996,104 @@ function renderSettings() {
     : `<span class="big">⏳</span><div><b>Asaas ainda não conectado</b><span>Enquanto isso, todos os pedidos são pagos na entrega. Os valores abaixo já ficam salvos.</span></div>`;
 
 }
+
+// ---------- adicionar e editar sabor ----------
+const NEW_GROUP = "__nova";
+let itemId = ""; let itemImg = ""; let itemPhoto = null; // itemPhoto: foto nova já cortada, em base64
+const slug = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+function freeId(base, taken) {
+  let id = base.slice(0, 50) || "sabor"; let n = 2;
+  while (taken.includes(id)) id = `${base.slice(0, 50) || "sabor"}_${n++}`;
+  return id;
+}
+function showPhoto(src) {
+  $("itPreview").hidden = !src; if (src) $("itPreview").src = src; else $("itPreview").removeAttribute("src");
+  $("itPhotoTxt").querySelector("b").textContent = src ? "📷 Trocar foto" : "📷 Escolher foto";
+}
+function openItemForm(m = null) {
+  itemId = m?.id || ""; itemImg = m?.img || ""; itemPhoto = null;
+  $("itemTitle").textContent = m ? "Editar sabor" : "Novo sabor";
+  $("itSave").textContent = m ? "Salvar sabor" : "Adicionar ao cardápio"; $("itSave").disabled = false;
+  $("itCob").value = m?.cobertura || ""; $("itRec").value = m?.recheio || ""; $("itPrice").value = m ? num(m.price) : "";
+  $("itGroup").innerHTML = settings.groups.map((g) => `<option value="${esc(g.id)}">${esc(g.title)}</option>`).join("") + `<option value="${NEW_GROUP}">+ Nova categoria</option>`;
+  $("itGroup").value = m?.group || settings.groups[0]?.id || NEW_GROUP;
+  $("itNew").value = ""; $("itNewBox").hidden = $("itGroup").value !== NEW_GROUP;
+  $("itAvail").checked = m ? m.available : true;
+  $("itPhoto").value = ""; showPhoto(itemImg); $("itErr").textContent = "";
+  $("itDel").hidden = !m; $("itDel").disabled = false; $("itDel").textContent = "Apagar este sabor"; delete $("itDel").dataset.sure;
+  $("itemModal").hidden = false; $("itemForm").scrollTop = 0;
+}
+const closeItemForm = () => { $("itemModal").hidden = true; };
+$("addItem").addEventListener("click", () => openItemForm());
+$("menuList").addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-edit]");
+  // Leva o preço e o interruptor que já estavam mexidos na lista e ainda não foram salvos.
+  if (btn) openItemForm(sectionBody("cardapio").menu.find((m) => m.id === btn.dataset.edit));
+});
+$("itemClose").addEventListener("click", closeItemForm);
+$("itemModal").addEventListener("dblclick", (e) => { if (e.target === $("itemModal")) closeItemForm(); });
+$("itGroup").addEventListener("change", () => { $("itNewBox").hidden = $("itGroup").value !== NEW_GROUP; if (!$("itNewBox").hidden) $("itNew").focus(); });
+
+// Corta a foto em quadrado e diminui, para o cardápio abrir rápido no celular do cliente.
+async function squarePhoto(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image(); img.src = url; await img.decode();
+    const side = Math.min(img.naturalWidth, img.naturalHeight); const size = Math.min(900, side);
+    const canvas = document.createElement("canvas"); canvas.width = size; canvas.height = size;
+    const ctx = canvas.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, size, size); // PNG transparente ganha fundo branco
+    ctx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, size, size);
+    return canvas.toDataURL("image/jpeg", 0.86);
+  } finally { URL.revokeObjectURL(url); }
+}
+$("itPhoto").addEventListener("change", async () => {
+  const file = $("itPhoto").files[0];
+  if (!file) return;
+  try { itemPhoto = await squarePhoto(file); showPhoto(itemPhoto); $("itErr").textContent = ""; }
+  catch { $("itErr").textContent = "Essa foto não abriu. Escolha outra, em JPG ou PNG."; }
+});
+
+async function saveMenu(menu, groups, done) {
+  const data = await api("/api/config", { method: "PUT", body: JSON.stringify({ menu, groups }) });
+  settings = normalizeSettings(data.settings);
+  renderSettings(); closeItemForm(); toast(done);
+}
+$("itemForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const err = (msg, el) => { $("itErr").textContent = msg; if (el) $(el).focus(); };
+  const cobertura = $("itCob").value.trim(); const recheio = $("itRec").value.trim(); const price = parseNum($("itPrice").value);
+  const menu = sectionBody("cardapio").menu; const groups = [...settings.groups];
+  if (!cobertura) return err("Falta a cobertura.", "itCob");
+  if (!recheio) return err("Falta o recheio.", "itRec");
+  if (!(price > 0)) return err("Coloque o preço.", "itPrice");
+  if (!itemImg && !itemPhoto) return err("Escolha a foto do sabor.");
+  if (menu.some((m) => m.id !== itemId && slug(`${m.cobertura} ${m.recheio}`) === slug(`${cobertura} ${recheio}`))) return err("Esse sabor já está no cardápio.", "itCob");
+  if (!itemId && menu.length >= 100) return err("O cardápio já tem 100 sabores. Apague algum antes.");
+  let group = $("itGroup").value;
+  if (group === NEW_GROUP) {
+    const title = $("itNew").value.trim();
+    if (!title) return err("Falta o nome da categoria nova.", "itNew");
+    const same = groups.find((g) => slug(g.title) === slug(title));
+    if (!same && groups.length >= 20) return err("Já são 20 categorias. Use uma que existe.");
+    group = same?.id || freeId(slug(title).slice(0, 36), groups.map((g) => g.id));
+    if (!same) groups.push({ id: group, title, sub: "" });
+  }
+  const btn = $("itSave"); const label = btn.textContent; btn.disabled = true; btn.textContent = "Salvando…"; $("itErr").textContent = "";
+  try {
+    // A foto sobe uma vez só, mesmo se precisar tentar salvar de novo.
+    if (itemPhoto) { itemImg = (await api("/api/foto", { method: "POST", body: JSON.stringify({ data: itemPhoto.split(",")[1] }) })).img; itemPhoto = null; }
+    const next = { id: itemId || freeId(slug(`${cobertura} ${recheio}`), menu.map((m) => m.id)), group, cobertura, recheio, price, img: itemImg, available: $("itAvail").checked };
+    await saveMenu(itemId ? menu.map((m) => (m.id === itemId ? next : m)) : [...menu, next], groups, itemId ? "Sabor salvo ✓" : "Sabor adicionado ✓ Já aparece no site.");
+  } catch (error) { err(error.message); }
+  btn.disabled = false; btn.textContent = label;
+});
+$("itDel").addEventListener("click", async () => {
+  const btn = $("itDel");
+  if (!btn.dataset.sure) { btn.dataset.sure = "1"; btn.textContent = "Toque de novo para apagar de vez"; return; }
+  btn.disabled = true;
+  try { await saveMenu(sectionBody("cardapio").menu.filter((m) => m.id !== itemId), settings.groups, "Sabor apagado"); }
+  catch (error) { $("itErr").textContent = error.message; btn.disabled = false; }
+});
 
 // Atualiza rótulos dos interruptores na hora
 document.addEventListener("change", (e) => {

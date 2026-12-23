@@ -107,6 +107,12 @@ export function ensureSchema(sql) {
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         last_ok_at TIMESTAMPTZ
       )`, []);
+      // Fotos dos sabores adicionados pela Central (JPEG em base64).
+      await sql.query(`CREATE TABLE IF NOT EXISTS delivery_photos (
+        id TEXT PRIMARY KEY,
+        data TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`, []);
       // Movimento do site: só contagem por dia e etapa, sem nenhum dado do cliente.
       await sql.query(`CREATE TABLE IF NOT EXISTS delivery_steps (
         day DATE NOT NULL,

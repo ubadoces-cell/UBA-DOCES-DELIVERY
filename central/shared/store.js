@@ -130,7 +130,7 @@ export function normalizeSettings(raw) {
       cobertura: text(m?.cobertura, 60),
       recheio: text(m?.recheio, 60),
       price: money(m?.price, 0),
-      img: /^\/assets\/img\/[a-z0-9_.-]+$/i.test(String(m?.img || "")) ? String(m.img) : "/assets/img/logo.png",
+      img: /^(\/assets\/img\/[a-z0-9_.-]+|\/api\/foto\?id=[a-z0-9_-]{8,40})$/i.test(String(m?.img || "")) ? String(m.img) : "/assets/img/logo.png",
       available: m?.available !== false,
     }))
     .filter((m) => m.id && !seen.has(m.id) && seen.add(m.id) && groupIds.has(m.group) && m.price > 0)
