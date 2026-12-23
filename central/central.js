@@ -1110,9 +1110,14 @@ const comboReal = () => realPrice(comboNow(), (id) => comboFlavors.find((m) => m
 function syncCombo() {
   $("cbErr").textContent = "";
   const units = comboNow().reduce((s, p) => s + p.qty, 0); const real = comboReal(); const price = readPromo($("cbPrice").value);
-  $("cbReal").textContent = brl(real); $("cbReal").classList.toggle("cut", price > 0 && price < real);
-  $("cbUnits").textContent = units ? `(${units} alfajor${units === 1 ? "" : "es"})` : "";
-  $("cbSave").textContent = price > 0 && price < real ? `O cliente economiza ${brl(real - price)}` : "";
+  const ok = price > 0 && price < real;
+  $("cbReal").textContent = brl(real); $("cbReal").classList.toggle("cut", ok); $("cbNow").textContent = ok ? brl(price) : "";
+  $("cbUnits").textContent = units ? `${units} alfajor${units === 1 ? "" : "es"}` : "nenhum sabor ainda";
+  $("cbSave").textContent = ok ? `O cliente economiza ${brl(real - price)}` : "";
+  $("cbPicked").innerHTML = comboNow().map((p) => { const f = comboFlavors.find((m) => m.id === p.id); return f ? `<button type="button" data-id="${f.id}" data-d="-1" aria-label="Tirar um ${esc(f.cobertura)} com ${esc(f.recheio)}"${f.available ? "" : ' class="out"'}>${p.qty}× ${esc(f.cobertura)} + ${esc(f.recheio)}${f.available ? "" : " (esgotado)"}<i>−</i></button>` : ""; }).join("");
+  // Sugestões de preço, de 50 em 50 centavos.
+  const tips = units > 1 ? [10, 15, 20].map((pc) => [pc, Math.floor(real * (100 - pc) / 50) / 2]).filter(([, v]) => v > 0 && v < real) : [];
+  $("cbTips").innerHTML = tips.map(([pc, v]) => `<button type="button" data-v="${v}"${v === price ? ' class="on"' : ""}>${pc}% a menos<b>${brl(v)}</b></button>`).join("");
 }
 function openCombo(m = null) {
   // Os preços valem como estão na lista, mesmo antes de salvar.
@@ -1121,8 +1126,10 @@ function openCombo(m = null) {
   comboQty = Object.fromEntries((m?.combo || []).map((p) => [p.id, p.qty]));
   $("comboTitle").textContent = m ? "Editar combo" : "Novo combo"; $("cbGo").textContent = m ? "Salvar combo" : "Colocar o combo no site"; $("cbGo").disabled = false;
   $("cbName").value = m?.cobertura || ""; $("cbPrice").value = m?.promo ? num(m.promo) : ""; $("cbAvail").checked = m ? m.on : true; $("cbSuper").checked = Boolean(m?.super);
-  $("cbList").innerHTML = comboFlavors.map((f) => `<div class="cb-row${comboQty[f.id] ? " on" : ""}" data-id="${f.id}"><img src="${esc(f.img)}" alt=""><span><b>${esc(f.cobertura)}</b><small>${esc(f.recheio)} · ${brl(f.price)}${f.available ? "" : " · esgotado"}</small></span>
-    <span class="cb-qty"><button type="button" data-d="-1" aria-label="Tirar um ${esc(f.cobertura)} com ${esc(f.recheio)}">−</button><i>${comboQty[f.id] || 0}</i><button type="button" data-d="1" aria-label="Pôr um ${esc(f.cobertura)} com ${esc(f.recheio)}">+</button></span></div>`).join("");
+  // Esgotado vai para o fim, em cinza, e não entra em combo (só sai, se já estava).
+  $("cbList").innerHTML = [...comboFlavors].sort((x, y) => Number(y.available) - Number(x.available)).map((f) => { const name = `${esc(f.cobertura)} com ${esc(f.recheio)}`; return `<div class="cb-row${comboQty[f.id] ? " on" : ""}${f.available ? "" : " out"}" data-id="${f.id}">
+    <button type="button" class="cb-tap" data-d="1" aria-label="Pôr um ${name}"${f.available ? "" : " disabled"}><img src="${esc(f.img)}" alt=""><span><b>${esc(f.cobertura)}</b><small>${esc(f.recheio)}</small><em>${f.available ? brl(f.price) : "Esgotado"}</em></span></button>
+    <span class="cb-qty"><button type="button" data-d="-1" aria-label="Tirar um ${name}">−</button><i>${comboQty[f.id] || 0}</i><button type="button" data-d="1" aria-label="Pôr mais um ${name}"${f.available ? "" : " disabled"}>+</button></span></div>`; }).join("");
   $("cbPhoto").value = ""; comboPreview(comboImg); $("cbErr").textContent = "";
   $("cbDel").hidden = !m; $("cbDel").disabled = false; $("cbDel").textContent = "Apagar este combo"; delete $("cbDel").dataset.sure;
   syncCombo(); $("comboModal").hidden = false; $("comboForm").scrollTop = 0; $("cbList").scrollTop = 0;
@@ -1133,12 +1140,16 @@ $("addCombo").addEventListener("click", () => { try { openCombo(); } catch (erro
 $("comboClose").addEventListener("click", closeCombo);
 $("comboModal").addEventListener("dblclick", (e) => { if (e.target === $("comboModal")) closeCombo(); });
 $("cbPrice").addEventListener("input", syncCombo);
-$("cbList").addEventListener("click", (e) => {
-  const btn = e.target.closest("[data-d]"); if (!btn) return;
-  const row = btn.closest(".cb-row"); const id = row.dataset.id;
-  comboQty[id] = Math.min(50, Math.max(0, (comboQty[id] || 0) + Number(btn.dataset.d)));
-  row.querySelector("i").textContent = comboQty[id]; row.classList.toggle("on", comboQty[id] > 0); syncCombo();
-});
+$("cbName").addEventListener("input", () => { $("cbErr").textContent = ""; });
+function stepCombo(id, d) {
+  if (d > 0 && !comboFlavors.find((m) => m.id === id)?.available) return;
+  comboQty[id] = Math.min(50, Math.max(0, (comboQty[id] || 0) + d));
+  const card = $("cbList").querySelector(`[data-id="${id}"]`);
+  card.querySelector("i").textContent = comboQty[id]; card.classList.toggle("on", comboQty[id] > 0); syncCombo();
+}
+$("cbList").addEventListener("click", (e) => { const btn = e.target.closest("[data-d]"); if (btn) stepCombo(btn.closest(".cb-row").dataset.id, Number(btn.dataset.d)); });
+$("cbPicked").addEventListener("click", (e) => { const btn = e.target.closest("[data-id]"); if (btn) stepCombo(btn.dataset.id, -1); });
+$("cbTips").addEventListener("click", (e) => { const btn = e.target.closest("[data-v]"); if (btn) { $("cbPrice").value = num(Number(btn.dataset.v)); syncCombo(); } });
 $("cbPhoto").addEventListener("change", async () => {
   const file = $("cbPhoto").files[0]; if (!file) return;
   try { comboPhoto = await squarePhoto(file); comboAuto = false; comboPreview(comboPhoto); $("cbErr").textContent = ""; }
@@ -1165,6 +1176,8 @@ $("comboForm").addEventListener("submit", async (e) => {
   try { menu = sectionBody("cardapio").menu; } catch (error) { return err(error.message); }
   if (!cobertura) return err("Falta o nome do combo.", "cbName");
   if (combo.reduce((s, p) => s + p.qty, 0) < 2) return err("Ponha pelo menos 2 alfajores no combo.");
+  const out = combo.map((p) => comboFlavors.find((m) => m.id === p.id)).find((m) => m && !m.available);
+  if (out && !comboId) return err(`${out.cobertura} com ${out.recheio} está esgotado. Tire do combo.`);
   if (!(promo > 0)) return err("Coloque o preço do combo.", "cbPrice");
   if (promo >= real) return err(`O preço do combo precisa ser menor que o preço real (${brl(real)}).`, "cbPrice");
   if (menu.some((m) => m.combo && m.id !== comboId && slug(m.cobertura) === slug(cobertura))) return err("Já existe um combo com esse nome.", "cbName");

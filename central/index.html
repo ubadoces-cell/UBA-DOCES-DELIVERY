@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@1,600&family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css?v=1.9.4">
-  <link rel="stylesheet" href="/style.css?v=22">
+  <link rel="stylesheet" href="/style.css?v=23">
 </head>
 <body>
   <!-- Abertura: some sozinha (só CSS). Aparece ao abrir o app, não a cada atualização da página. -->
@@ -319,24 +319,33 @@
   </div>
 
   <div class="modal" id="comboModal" role="dialog" aria-modal="true" aria-labelledby="comboTitle" hidden>
-    <form class="modal-in item-in" id="comboForm" autocomplete="off" novalidate>
+    <form class="modal-in item-in combo-in" id="comboForm" autocomplete="off" novalidate>
       <button class="close" type="button" id="comboClose" aria-label="Fechar">×</button>
       <h2 id="comboTitle">Novo combo</h2>
-      <label for="cbName">Nome do combo</label>
-      <input id="cbName" maxlength="60" placeholder="Ex.: Combo Casal">
-      <label>O que vem no combo</label>
-      <div class="cb-list" id="cbList"></div>
-      <div class="cb-sum"><span>Preço real <small id="cbUnits"></small></span><b id="cbReal">R$ 0,00</b></div>
-      <label for="cbPrice">Preço do combo</label>
-      <div class="money promo"><span>R$</span><input id="cbPrice" inputmode="decimal" placeholder="Menor que o preço real"></div>
-      <p class="cb-save" id="cbSave"></p>
-      <label class="it-photo" for="cbPhoto"><img id="cbPreview" alt="" hidden><span><b id="cbPhotoTxt">📷 Escolher foto (opcional)</b><small>Sem foto, uso uma montagem com as fotos dos sabores.</small></span></label>
-      <input type="file" id="cbPhoto" accept="image/*" class="it-file">
-      <label class="switch-row"><span class="switch"><input type="checkbox" id="cbAvail" checked><i></i></span><span>Tem para vender agora</span></label>
-      <label class="switch-row"><span class="switch"><input type="checkbox" id="cbSuper"><i></i></span><span>⚡ Super promocional<small class="sw-sub">1 por cliente, só na primeira compra dele</small></span></label>
-      <p class="it-err" id="cbErr" role="alert"></p>
-      <button class="btn" type="submit" id="cbGo">Colocar o combo no site</button>
-      <button class="ghost-sm it-del" type="button" id="cbDel" hidden>Apagar este combo</button>
+      <section class="cb-pick">
+        <p class="cb-step"><i>1</i>Toque nos sabores que vêm no combo</p>
+        <div class="cb-list" id="cbList"></div>
+      </section>
+      <section class="cb-side">
+        <p class="cb-step"><i>2</i>Nome e preço</p>
+        <div class="cb-picked" id="cbPicked"></div>
+        <label for="cbName">Nome do combo</label>
+        <input id="cbName" maxlength="60" placeholder="Ex.: Combo Casal">
+        <label for="cbPrice">Preço do combo</label>
+        <div class="money promo"><span>R$</span><input id="cbPrice" inputmode="decimal" placeholder="Menor que o preço real"></div>
+        <div class="cb-tips" id="cbTips"></div>
+        <label class="switch-row"><span class="switch"><input type="checkbox" id="cbSuper"><i></i></span><span>⚡ Super promocional<small class="sw-sub">1 por cliente, só na primeira compra dele</small></span></label>
+        <label class="switch-row"><span class="switch"><input type="checkbox" id="cbAvail" checked><i></i></span><span>Tem para vender agora</span></label>
+        <label class="it-photo" for="cbPhoto"><img id="cbPreview" alt="" hidden><span><b id="cbPhotoTxt">📷 Escolher foto (opcional)</b><small>Sem foto, uso uma montagem com as fotos dos sabores.</small></span></label>
+        <input type="file" id="cbPhoto" accept="image/*" class="it-file">
+        <button class="ghost-sm it-del" type="button" id="cbDel" hidden>Apagar este combo</button>
+      </section>
+      <footer class="cb-foot">
+        <p class="it-err" id="cbErr" role="alert"></p>
+        <div class="cb-sum"><span>Preço real<small id="cbUnits"></small></span><span class="cb-vals"><b id="cbReal">R$ 0,00</b><b id="cbNow"></b></span></div>
+        <p class="cb-save" id="cbSave"></p>
+        <button class="btn" type="submit" id="cbGo">Colocar o combo no site</button>
+      </footer>
     </form>
   </div>
 
@@ -409,6 +418,6 @@
   </div>
 
   <div id="printArea" class="print-only"></div>
-  <script type="module" src="/central.js?v=26"></script>
+  <script type="module" src="/central.js?v=27"></script>
 </body>
 </html>
