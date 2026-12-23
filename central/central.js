@@ -1,4 +1,4 @@
-import { DAY_NAMES, FEES_CITY, PAY_STAGE_TEXT, TIME_ZONE, bairroKey, brl, compareFee, cleanLocation, collectInfo, mapsUrl, normalizeSettings, paymentText, storeStatus } from "/shared/store.js?v=14";
+import { DAY_NAMES, FEES_CITY, PAY_STAGE_TEXT, TIME_ZONE, bairroKey, brl, compareFee, cleanLocation, collectInfo, mapsUrl, normalizeSettings, paymentText, storeStatus } from "/shared/store.js?v=15";
 import { mountTabbar } from "/tabbar.js?v=2";
 import { createRinger } from "/music.js?v=1";
 import { installed, isIOS } from "/install.js?v=1";
@@ -963,6 +963,7 @@ function renderSettings() {
       <img src="${esc(m.img)}" alt="">
       <div><b>${esc(m.cobertura)}</b><small>recheio de ${esc(m.recheio.toLowerCase())}</small></div>
       <div class="money"><span>R$</span><input data-k="price" inputmode="decimal" value="${esc(num(m.price))}" aria-label="Preço"></div>
+      <div class="money promo${m.promo ? " on" : ""}"><span>R$</span><input data-k="promo" inputmode="decimal" value="${m.promo ? esc(num(m.promo)) : ""}" placeholder="Com desconto" aria-label="Preço com desconto"></div>
       <label class="avail"><span class="switch"><input type="checkbox" data-k="available" ${m.available ? "checked" : ""}><i></i></span><span class="lbl">${m.available ? "Tem" : "Esgotado"}</span></label>
       <button type="button" class="ghost-sm medit" data-edit="${m.id}" aria-label="Editar ${esc(m.cobertura)} com ${esc(m.recheio)}">✏️ Editar</button>
     </div>`).join("");
@@ -1014,7 +1015,7 @@ function openItemForm(m = null) {
   itemId = m?.id || ""; itemImg = m?.img || ""; itemPhoto = null;
   $("itemTitle").textContent = m ? "Editar sabor" : "Novo sabor";
   $("itSave").textContent = m ? "Salvar sabor" : "Adicionar ao cardápio"; $("itSave").disabled = false;
-  $("itCob").value = m?.cobertura || ""; $("itRec").value = m?.recheio || ""; $("itPrice").value = m ? num(m.price) : "";
+  $("itCob").value = m?.cobertura || ""; $("itRec").value = m?.recheio || ""; $("itPrice").value = m ? num(m.price) : ""; $("itPromo").value = m?.promo ? num(m.promo) : "";
   $("itGroup").innerHTML = settings.groups.map((g) => `<option value="${esc(g.id)}">${esc(g.title)}</option>`).join("") + `<option value="${NEW_GROUP}">+ Nova categoria</option>`;
   $("itGroup").value = m?.group || settings.groups[0]?.id || NEW_GROUP;
   $("itNew").value = ""; $("itNewBox").hidden = $("itGroup").value !== NEW_GROUP;
@@ -1028,7 +1029,8 @@ $("addItem").addEventListener("click", () => openItemForm());
 $("menuList").addEventListener("click", (e) => {
   const btn = e.target.closest("[data-edit]");
   // Leva o preço e o interruptor que já estavam mexidos na lista e ainda não foram salvos.
-  if (btn) openItemForm(sectionBody("cardapio").menu.find((m) => m.id === btn.dataset.edit));
+  if (!btn) return;
+  try { openItemForm(sectionBody("cardapio").menu.find((m) => m.id === btn.dataset.edit)); } catch (error) { toast(error.message, true); }
 });
 $("itemClose").addEventListener("click", closeItemForm);
 $("itemModal").addEventListener("dblclick", (e) => { if (e.target === $("itemModal")) closeItemForm(); });
@@ -1062,10 +1064,13 @@ $("itemForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const err = (msg, el) => { $("itErr").textContent = msg; if (el) $(el).focus(); };
   const cobertura = $("itCob").value.trim(); const recheio = $("itRec").value.trim(); const price = parseNum($("itPrice").value);
-  const menu = sectionBody("cardapio").menu; const groups = [...settings.groups];
+  const promo = readPromo($("itPromo").value); const groups = [...settings.groups];
+  let menu;
+  try { menu = sectionBody("cardapio").menu; } catch (error) { return err(error.message); }
   if (!cobertura) return err("Falta a cobertura.", "itCob");
   if (!recheio) return err("Falta o recheio.", "itRec");
   if (!(price > 0)) return err("Coloque o preço.", "itPrice");
+  if (promo && promo >= price) return err("O preço com desconto precisa ser menor que o preço normal.", "itPromo");
   if (!itemImg && !itemPhoto) return err("Escolha a foto do sabor.");
   if (menu.some((m) => m.id !== itemId && slug(`${m.cobertura} ${m.recheio}`) === slug(`${cobertura} ${recheio}`))) return err("Esse sabor já está no cardápio.", "itCob");
   if (!itemId && menu.length >= 100) return err("O cardápio já tem 100 sabores. Apague algum antes.");
@@ -1082,7 +1087,7 @@ $("itemForm").addEventListener("submit", async (e) => {
   try {
     // A foto sobe uma vez só, mesmo se precisar tentar salvar de novo.
     if (itemPhoto) { itemImg = (await api("/api/foto", { method: "POST", body: JSON.stringify({ data: itemPhoto.split(",")[1] }) })).img; itemPhoto = null; }
-    const next = { id: itemId || freeId(slug(`${cobertura} ${recheio}`), menu.map((m) => m.id)), group, cobertura, recheio, price, img: itemImg, available: $("itAvail").checked };
+    const next = { id: itemId || freeId(slug(`${cobertura} ${recheio}`), menu.map((m) => m.id)), group, cobertura, recheio, price, promo, img: itemImg, available: $("itAvail").checked };
     await saveMenu(itemId ? menu.map((m) => (m.id === itemId ? next : m)) : [...menu, next], groups, itemId ? "Sabor salvo ✓" : "Sabor adicionado ✓ Já aparece no site.");
   } catch (error) { err(error.message); }
   btn.disabled = false; btn.textContent = label;
@@ -1111,13 +1116,17 @@ document.addEventListener("change", (e) => {
   }
 });
 
+// Vazio = sem desconto.
+const readPromo = (v) => (String(v).trim() ? parseNum(v) || 0 : 0);
 function sectionBody(section) {
   if (section === "cardapio") {
     return {
       menu: settings.menu.map((m) => {
         const row = document.querySelector(`.mrow[data-id="${m.id}"]`);
         if (!row) return m;
-        return { ...m, price: parseNum(row.querySelector('[data-k="price"]').value), available: row.querySelector('[data-k="available"]').checked };
+        const price = parseNum(row.querySelector('[data-k="price"]').value); const promo = readPromo(row.querySelector('[data-k="promo"]').value);
+        if (promo && !(promo < price)) throw new Error(`${m.cobertura} com ${m.recheio}: o preço com desconto precisa ser menor que ${brl(price)}.`);
+        return { ...m, price, promo, available: row.querySelector('[data-k="available"]').checked };
       }),
     };
   }

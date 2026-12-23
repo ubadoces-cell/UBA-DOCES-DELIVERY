@@ -1,7 +1,7 @@
 import { mountTabbar } from "/tabbar.js?v=1";
 import {
-  DAY_NAMES, DEFAULT_SETTINGS, bairroMin, brl, buildOrder, cleanLocation, feeFor, findBairro, mapsUrl, normalizeSettings, paymentOptions, paymentText, phoneKey, storeStatus, whatsappText, PROMO_FIRST, CREDIT_MAX_CHANGE, isPixCode,
-} from "/shared/store.js?v=17";
+  DAY_NAMES, DEFAULT_SETTINGS, bairroMin, brl, buildOrder, cleanLocation, feeFor, findBairro, mapsUrl, normalizeSettings, paymentOptions, paymentText, phoneKey, priceOf, storeStatus, whatsappText, PROMO_FIRST, CREDIT_MAX_CHANGE, isPixCode,
+} from "/shared/store.js?v=18";
 
 // ---------- utilidades ----------
 const $ = (id) => document.getElementById(id);
@@ -243,21 +243,26 @@ function renderCats() {
   }).join("");
 }
 
+// Com desconto: preço novo em verde, o antigo cortado e quanto a pessoa economiza.
+const hasPromo = (m) => priceOf(m) < m.price;
+const priceHtml = (m) => (hasPromo(m) ? `<span class="p-new">${brl(priceOf(m))}</span> <s>${brl(m.price)}</s> <span class="p-off">−${brl(m.price - priceOf(m))}</span>` : brl(m.price));
+const priceLabel = (m) => (hasPromo(m) ? `de ${brl(m.price)} por ${brl(priceOf(m))}` : brl(m.price));
+
 function renderFeat() {
   const picks = settings.menu.filter((m) => m.available).slice(0, 6);
   $("featBlock").hidden = !picks.length;
   $("feat").innerHTML = picks.map((m) => `<button type="button" class="feat-card" data-item="${m.id}">
     <img src="${esc(m.img)}" alt="" width="150" height="150" loading="lazy">
-    <div class="fb"><div class="fn">${esc(m.cobertura)}</div><div class="fr">com ${esc(m.recheio.toLowerCase())}</div><div class="fp">${brl(m.price)}</div></div></button>`).join("");
+    <div class="fb"><div class="fn">${esc(m.cobertura)}</div><div class="fr">com ${esc(m.recheio.toLowerCase())}</div><div class="fp">${priceHtml(m)}</div></div></button>`).join("");
 }
 
 function row(m) {
   const q = cart[m.id] || 0;
   return `<article class="row-item${m.available ? "" : " off"}" id="it-${m.id}" data-name="${esc(norm(`${m.cobertura} ${m.recheio}`))}">
-    <button type="button" class="ri-main" data-item="${m.id}" aria-label="${esc(itemName(m))}, ${m.available ? brl(m.price) : "volta em breve"}">
+    <button type="button" class="ri-main" data-item="${m.id}" aria-label="${esc(itemName(m))}, ${m.available ? priceLabel(m) : "volta em breve"}">
       <span class="ri-txt"><span class="ri-name">${esc(m.cobertura)}</span>
         <span class="ri-desc">recheio de <em>${esc(m.recheio.toLowerCase())}</em></span>
-        ${m.available ? `<span class="ri-price">${brl(m.price)}</span>` : '<span class="soon">Volta em breve</span>'}</span>
+        ${m.available ? `<span class="ri-price">${priceHtml(m)}</span>` : '<span class="soon">Volta em breve</span>'}</span>
       <span class="ri-ph"><img src="${esc(m.img)}" alt="" width="108" height="108" loading="lazy">${q ? `<span class="ri-qty">${q}</span>` : ""}</span>
     </button>
     ${m.available ? `<button type="button" class="ri-add" data-quick="${m.id}" aria-label="Adicionar 1 ${esc(itemName(m))}">${PLUS}</button>` : ""}
@@ -311,7 +316,7 @@ $("clearSearch").addEventListener("click", clearSearch);
 
 // ---------- sacola: contas ----------
 const count = () => Object.values(cart).reduce((s, n) => s + n, 0);
-const subtotal = () => Object.entries(cart).reduce((s, [id, n]) => s + (byId(id)?.price || 0) * n, 0);
+const subtotal = () => Object.entries(cart).reduce((s, [id, n]) => s + priceOf(byId(id)) * n, 0);
 function bairroValue() { const v = $("f-bairro").value; return v === OTHER ? $("f-bairro-other").value.trim() : v; }
 function currentFee() { const b = bairroValue(); return b ? feeFor(settings, b) : null; }
 // Pedido mínimo do bairro escolhido (o mínimo geral é conferido no buildOrder).
@@ -390,7 +395,7 @@ function openItem(id) {
   $("itImg").src = m.img; $("itImg").alt = `Alfajor de ${m.cobertura} com recheio de ${m.recheio}`;
   $("itName").textContent = itemName(m);
   $("itDesc").textContent = `Alfajor artesanal de ${m.cobertura.toLowerCase()} com recheio de ${m.recheio.toLowerCase()}. Feito à mão pela UBA.`;
-  $("itPrice").textContent = m.available ? brl(m.price) : "Volta em breve";
+  if (m.available) $("itPrice").innerHTML = priceHtml(m); else $("itPrice").textContent = "Volta em breve";
   $("itNote").value = notes[id] || ""; noteCount();
   $("itNote").closest(".item-body").querySelector(".obs-label").hidden = !m.available;
   $("itNote").hidden = !m.available;
@@ -407,7 +412,7 @@ function syncItemBar() {
   if (!m.available) { $("itAddTxt").textContent = "Volta em breve"; $("itAddTotal").textContent = ""; add.disabled = true; return; }
   if (inCart && sheetQty === 0) { $("itAddTxt").textContent = "Remover da sacola"; $("itAddTotal").textContent = ""; return; }
   $("itAddTxt").textContent = inCart ? "Atualizar" : "Adicionar";
-  $("itAddTotal").textContent = brl(m.price * sheetQty);
+  $("itAddTotal").textContent = brl(priceOf(m) * sheetQty);
 }
 const noteCount = () => { $("itNoteCount").textContent = `${$("itNote").value.length}/100`; };
 $("itNote").addEventListener("input", noteCount);
@@ -599,7 +604,7 @@ function renderLines() {
     const m = byId(id);
     return `<div class="line"><img src="${esc(m.img)}" alt="" width="56" height="56">
       <div class="n">${esc(m.cobertura)}<small>recheio de ${esc(m.recheio.toLowerCase())}</small>${notes[id] ? `<span class="ln-note">“${esc(notes[id])}”</span>` : ""}</div>
-      <div class="line-right"><span class="lp">${brl(m.price * n)}</span>
+      <div class="line-right"><span class="lp">${hasPromo(m) ? `<s>${brl(m.price * n)}</s> ` : ""}${brl(priceOf(m) * n)}</span>
         <div class="qty"><button type="button" data-lminus="${id}" aria-label="Tirar um ${esc(itemName(m))}">${MINUS}</button><b>${n}</b><button type="button" data-lplus="${id}" aria-label="Pôr mais um ${esc(itemName(m))}">${PLUS}</button></div></div></div>`;
   }).join("");
 }
@@ -737,7 +742,7 @@ function browserLink() {
 function geoWaText() {
   const v = (id) => $(id).value.trim();
   const obs = Object.entries(notes).filter(([id, t]) => cart[id] && t).map(([id, t]) => `${itemName(byId(id))}: ${t}`).join(" | ");
-  return ["*Pedido UBA Delivery*", ...Object.entries(cart).map(([id, n]) => `${n}x ${itemName(byId(id))} (${brl(byId(id).price * n)})`),
+  return ["*Pedido UBA Delivery*", ...Object.entries(cart).map(([id, n]) => `${n}x ${itemName(byId(id))} (${brl(priceOf(byId(id)) * n)})`),
     `Subtotal: ${brl(subtotal())}`,
     v("f-name") && `Nome: ${v("f-name")}`,
     v("f-street") && `Endereço: ${v("f-street")}, ${v("f-number")}${v("f-complement") ? ` (${v("f-complement")})` : ""}`,

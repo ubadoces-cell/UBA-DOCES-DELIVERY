@@ -130,6 +130,8 @@ export function normalizeSettings(raw) {
       cobertura: text(m?.cobertura, 60),
       recheio: text(m?.recheio, 60),
       price: money(m?.price, 0),
+      // Preço com desconto (0 = sem desconto). Só vale quando é menor que o preço normal.
+      promo: money(m?.promo, 0) < money(m?.price, 0) ? money(m?.promo, 0) : 0,
       img: /^(\/assets\/img\/[a-z0-9_.-]+|\/api\/foto\?id=[a-z0-9_-]{8,40})$/i.test(String(m?.img || "")) ? String(m.img) : "/assets/img/logo.png",
       available: m?.available !== false,
     }))
@@ -358,7 +360,7 @@ export function buildOrder(settings, input, { pixOnline = false, firstOrder = fa
   }
   const items = [...qty].map(([id, n]) => {
     const m = byId.get(id);
-    return { id, name: `${m.cobertura} + ${m.recheio}`, qty: n, price: m.price, total: money(m.price * n) };
+    return { id, name: `${m.cobertura} + ${m.recheio}`, qty: n, price: priceOf(m), total: money(priceOf(m) * n) };
   });
   if (!items.length) errors.push("Seu carrinho está vazio.");
   const count = items.reduce((s, i) => s + i.qty, 0);
@@ -429,6 +431,8 @@ export function buildOrder(settings, input, { pixOnline = false, firstOrder = fa
 
 // "Pix copia e cola" (código comprido) ou uma chave comum?
 export const isPixCode = (key) => /^000201/.test(String(key || ""));
+// Quanto o alfajor custa agora: o preço com desconto, quando tem.
+export const priceOf = (m) => (m?.promo > 0 && m.promo < m.price ? m.promo : m?.price || 0);
 export const brl = (n) => `R$ ${Number(n || 0).toFixed(2).replace(".", ",")}`;
 export const PAY_LABEL = { pix_online: "Pix pelo site", pix: "Pix na entrega", dinheiro: "Dinheiro", cartao: "Cartão na maquininha", credito: "Crédito do app" };
 

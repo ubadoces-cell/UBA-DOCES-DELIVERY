@@ -1,7 +1,7 @@
 // Service worker da UBA Central: abre como aplicativo e recebe o aviso de pedido novo com o app fechado.
 // Pedidos e configurações (/api) SEMPRE vêm da internet: nunca ficam guardados aqui.
-const CACHE = "uba-central-v3";
-const SHELL = ["/", "/style.css?v=20", "/central.js?v=24", "/install.js?v=1", "/music.js?v=1", "/tabbar.js?v=2", "/map-utils.js?v=1", "/shared/store.js?v=14",
+const CACHE = "uba-central-v4";
+const SHELL = ["/", "/style.css?v=21", "/central.js?v=25", "/install.js?v=1", "/music.js?v=1", "/tabbar.js?v=2", "/map-utils.js?v=1", "/shared/store.js?v=15",
   "/manifest.webmanifest?v=1", "/assets/img/logo.png", "/assets/img/central-192.png"];
 
 self.addEventListener("install", (event) => {

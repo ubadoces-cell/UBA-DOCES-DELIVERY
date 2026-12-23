@@ -257,3 +257,15 @@ test("phoneKey reconhece o mesmo WhatsApp com 55, máscara e 9 extra", async () 
   assert.equal(phoneKey("88 9999-0000"), phoneKey("88999990000"));
   assert.equal(phoneKey("123"), "");
 });
+
+test("desconto no sabor: cobra o preço com desconto, que só vale se for menor que o normal", () => {
+  const menu = DEFAULT_SETTINGS.menu.map((m) => ({ ...m, promo: { pistache_nutella: 7.5, chocolate_doce: 9 }[m.id] }));
+  const st = normalizeSettings({ ...DEFAULT_SETTINGS, fees: [], menu });
+  assert.equal(st.menu.find((m) => m.id === "pistache_nutella").promo, 7.5);
+  assert.equal(st.menu.find((m) => m.id === "chocolate_doce").promo, 0);
+  const { errors, order } = buildOrder(st, { customer, items: [{ id: "pistache_nutella", qty: 2 }, { id: "chocolate_doce", qty: 1 }], payment: { method: "pix" } });
+  assert.deepEqual(errors, []);
+  assert.equal(order.items[0].price, 7.5);
+  assert.equal(order.subtotal, 22);
+  assert.equal(order.total, 27);
+});
