@@ -7,7 +7,7 @@ import { fail, httpError, readBody } from "../server/http.js";
 import { loadSettings } from "../server/settings.js";
 import { attachPix, refreshPix } from "../server/pix.js";
 import { asaasEnabled } from "../server/asaas.js";
-import { hasPriorOrder, needsCharge, publicRow, setPayStage, setStatus } from "../server/orders.js";
+import { hasEarlierOrder, hasPriorOrder, needsCharge, publicRow, setPayStage, setStatus } from "../server/orders.js";
 import { addChangeCredit, checkChangeCredit, creditBalance, spendCredit } from "../server/credits.js";
 import { bairroSuggestion, geoCheck } from "../server/geocheck.js";
 import { listDriverLocations } from "../server/locations.js";
@@ -22,7 +22,11 @@ async function create(req, res, sql) {
   const firstOrder = settings.firstOrderFree && body.promo === PROMO_FIRST && !(await hasPriorOrder(sql, body.customer?.phone));
   // Crédito do troco: o saldo vem do banco (nunca do navegador) e desconta sozinho, a menos que o cliente desligue.
   const credit = body.useCredit === false ? 0 : await creditBalance(sql, body.customer?.phone);
-  const { errors, order } = buildOrder(settings, body, { pixOnline: asaasEnabled(), firstOrder, credit });
+  // Super promocional: 1 por cliente, só na primeira compra desse WhatsApp.
+  const superIds = new Set(settings.menu.filter((m) => m.super).map((m) => m.id));
+  const wantsSuper = Array.isArray(body.items) && body.items.some((i) => superIds.has(i?.id));
+  const firstBuy = wantsSuper && !(await hasPriorOrder(sql, body.customer?.phone));
+  const { errors, order } = buildOrder(settings, body, { pixOnline: asaasEnabled(), firstOrder, credit, firstBuy });
   if (errors.length) return res.status(422).json({ error: errors[0], errors });
   // Confere sozinho se o GPS do cliente bate com o endereço digitado.
   if (order.customer.location) {
@@ -42,6 +46,10 @@ async function create(req, res, sql) {
     JSON.stringify(order.payment), order.notes, JSON.stringify([{ status: "novo", at: new Date().toISOString() }]), order.promo, order.creditUsed,
   ]);
   const id = rows[0].id;
+  if (wantsSuper && await hasEarlierOrder(sql, order.customer.phone, id)) {
+    await sql.query(`DELETE FROM delivery_orders WHERE id=$1`, [id]);
+    throw httpError(409, "O super promocional é só para a primeira compra. Tire da sacola para continuar.");
+  }
   if (order.creditUsed > 0 && !(await spendCredit(sql, id, order.customer.phone, order.creditUsed))) {
     // Dois pedidos ao mesmo tempo gastaram o mesmo crédito: este perde e o cliente refaz com o saldo certo.
     await sql.query(`DELETE FROM delivery_orders WHERE id=$1`, [id]);
@@ -60,8 +68,8 @@ async function create(req, res, sql) {
 async function eligibility(req, res, sql) {
   const { settings } = await loadSettings(sql);
   const key = phoneKey(req.query?.primeiro);
-  const eligible = Boolean(settings.firstOrderFree && key && !(await hasPriorOrder(sql, req.query.primeiro)));
-  return res.status(200).json({ eligible, credit: await creditBalance(sql, req.query.primeiro) });
+  const first = Boolean(key && !(await hasPriorOrder(sql, req.query.primeiro)));
+  return res.status(200).json({ eligible: Boolean(settings.firstOrderFree && first), first, credit: await creditBalance(sql, req.query.primeiro) });
 }
 
 async function list(req, res, sql) {

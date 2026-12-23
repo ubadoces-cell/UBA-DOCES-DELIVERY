@@ -1,4 +1,4 @@
-import { DAY_NAMES, FEES_CITY, PAY_STAGE_TEXT, TIME_ZONE, bairroKey, brl, compareFee, cleanLocation, collectInfo, mapsUrl, normalizeSettings, paymentText, storeStatus } from "/shared/store.js?v=15";
+import { COMBO_GROUP, DAY_NAMES, FEES_CITY, PAY_STAGE_TEXT, TIME_ZONE, bairroKey, brl, compareFee, cleanLocation, collectInfo, mapsUrl, normalizeSettings, paymentText, storeStatus } from "/shared/store.js?v=16";
 import { mountTabbar } from "/tabbar.js?v=2";
 import { createRinger } from "/music.js?v=1";
 import { installed, isIOS } from "/install.js?v=1";
@@ -959,12 +959,12 @@ function renderSettings() {
   $("menuList").innerHTML = settings.groups.map((g) => {
     const items = settings.menu.filter((m) => m.group === g.id);
     if (!items.length) return "";
-    return `<div class="group-title">${esc(g.title)}</div>` + items.map((m) => `<div class="mrow${m.available ? "" : " off"}" data-id="${m.id}">
+    return `<div class="group-title">${esc(g.title)}</div>` + items.map((m) => `<div class="mrow${m.available ? "" : " off"}${m.combo ? " cb" : ""}" data-id="${m.id}">
       <img src="${esc(m.img)}" alt="">
-      <div><b>${esc(m.cobertura)}</b><small>recheio de ${esc(m.recheio.toLowerCase())}</small></div>
-      <div class="money"><span>R$</span><input data-k="price" inputmode="decimal" value="${esc(num(m.price))}" aria-label="Preço"></div>
+      <div><b>${esc(m.cobertura)}</b>${m.super ? `<small class="cb-super">⚡ Super promocional · 1 por cliente</small>` : ""}<small>${m.combo ? esc(m.recheio) : `recheio de ${esc(m.recheio.toLowerCase())}`}</small>${m.combo && m.on && !m.available ? `<small class="cb-miss">Fora do site: falta um sabor do combo</small>` : ""}</div>
+      ${m.combo ? `<div class="cb-price"><small>Preço real</small><b>${brl(m.price)}</b></div>` : `<div class="money"><span>R$</span><input data-k="price" inputmode="decimal" value="${esc(num(m.price))}" aria-label="Preço"></div>`}
       <div class="money promo${m.promo ? " on" : ""}"><span>R$</span><input data-k="promo" inputmode="decimal" value="${m.promo ? esc(num(m.promo)) : ""}" placeholder="Com desconto" aria-label="Preço com desconto"></div>
-      <label class="avail"><span class="switch"><input type="checkbox" data-k="available" ${m.available ? "checked" : ""}><i></i></span><span class="lbl">${m.available ? "Tem" : "Esgotado"}</span></label>
+      <label class="avail"><span class="switch"><input type="checkbox" data-k="available" ${(m.combo ? m.on : m.available) ? "checked" : ""}><i></i></span><span class="lbl">${(m.combo ? m.on : m.available) ? "Tem" : "Esgotado"}</span></label>
       <button type="button" class="ghost-sm medit" data-edit="${m.id}" aria-label="Editar ${esc(m.cobertura)} com ${esc(m.recheio)}">✏️ Editar</button>
     </div>`).join("");
   }).join("");
@@ -1016,8 +1016,8 @@ function openItemForm(m = null) {
   $("itemTitle").textContent = m ? "Editar sabor" : "Novo sabor";
   $("itSave").textContent = m ? "Salvar sabor" : "Adicionar ao cardápio"; $("itSave").disabled = false;
   $("itCob").value = m?.cobertura || ""; $("itRec").value = m?.recheio || ""; $("itPrice").value = m ? num(m.price) : ""; $("itPromo").value = m?.promo ? num(m.promo) : "";
-  $("itGroup").innerHTML = settings.groups.map((g) => `<option value="${esc(g.id)}">${esc(g.title)}</option>`).join("") + `<option value="${NEW_GROUP}">+ Nova categoria</option>`;
-  $("itGroup").value = m?.group || settings.groups[0]?.id || NEW_GROUP;
+  $("itGroup").innerHTML = settings.groups.filter((g) => g.id !== COMBO_GROUP.id).map((g) => `<option value="${esc(g.id)}">${esc(g.title)}</option>`).join("") + `<option value="${NEW_GROUP}">+ Nova categoria</option>`;
+  $("itGroup").value = m?.group || settings.groups.find((g) => g.id !== COMBO_GROUP.id)?.id || NEW_GROUP;
   $("itNew").value = ""; $("itNewBox").hidden = $("itGroup").value !== NEW_GROUP;
   $("itAvail").checked = m ? m.available : true;
   $("itPhoto").value = ""; showPhoto(itemImg); $("itErr").textContent = "";
@@ -1030,7 +1030,7 @@ $("menuList").addEventListener("click", (e) => {
   const btn = e.target.closest("[data-edit]");
   // Leva o preço e o interruptor que já estavam mexidos na lista e ainda não foram salvos.
   if (!btn) return;
-  try { openItemForm(sectionBody("cardapio").menu.find((m) => m.id === btn.dataset.edit)); } catch (error) { toast(error.message, true); }
+  try { const m = sectionBody("cardapio").menu.find((x) => x.id === btn.dataset.edit); (m.combo ? openCombo : openItemForm)(m); } catch (error) { toast(error.message, true); }
 });
 $("itemClose").addEventListener("click", closeItemForm);
 $("itemModal").addEventListener("dblclick", (e) => { if (e.target === $("itemModal")) closeItemForm(); });
@@ -1058,7 +1058,7 @@ $("itPhoto").addEventListener("change", async () => {
 async function saveMenu(menu, groups, done) {
   const data = await api("/api/config", { method: "PUT", body: JSON.stringify({ menu, groups }) });
   settings = normalizeSettings(data.settings);
-  renderSettings(); closeItemForm(); toast(done);
+  renderSettings(); closeItemForm(); closeCombo(); toast(done);
 }
 $("itemForm").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -1072,12 +1072,13 @@ $("itemForm").addEventListener("submit", async (e) => {
   if (!(price > 0)) return err("Coloque o preço.", "itPrice");
   if (promo && promo >= price) return err("O preço com desconto precisa ser menor que o preço normal.", "itPromo");
   if (!itemImg && !itemPhoto) return err("Escolha a foto do sabor.");
-  if (menu.some((m) => m.id !== itemId && slug(`${m.cobertura} ${m.recheio}`) === slug(`${cobertura} ${recheio}`))) return err("Esse sabor já está no cardápio.", "itCob");
+  if (menu.some((m) => !m.combo && m.id !== itemId && slug(`${m.cobertura} ${m.recheio}`) === slug(`${cobertura} ${recheio}`))) return err("Esse sabor já está no cardápio.", "itCob");
   if (!itemId && menu.length >= 100) return err("O cardápio já tem 100 sabores. Apague algum antes.");
   let group = $("itGroup").value;
   if (group === NEW_GROUP) {
     const title = $("itNew").value.trim();
     if (!title) return err("Falta o nome da categoria nova.", "itNew");
+    if (slug(title) === COMBO_GROUP.id) return err("Para fazer combo, use o botão + Criar combo.", "itNew");
     const same = groups.find((g) => slug(g.title) === slug(title));
     if (!same && groups.length >= 20) return err("Já são 20 categorias. Use uma que existe.");
     group = same?.id || freeId(slug(title).slice(0, 36), groups.map((g) => g.id));
@@ -1094,10 +1095,100 @@ $("itemForm").addEventListener("submit", async (e) => {
 });
 $("itDel").addEventListener("click", async () => {
   const btn = $("itDel");
+  const used = settings.menu.find((m) => m.combo?.some((p) => p.id === itemId));
+  if (used) { $("itErr").textContent = `Esse sabor faz parte do ${used.cobertura}. Tire ele do combo antes de apagar.`; return; }
   if (!btn.dataset.sure) { btn.dataset.sure = "1"; btn.textContent = "Toque de novo para apagar de vez"; return; }
   btn.disabled = true;
   try { await saveMenu(sectionBody("cardapio").menu.filter((m) => m.id !== itemId), settings.groups, "Sabor apagado"); }
   catch (error) { $("itErr").textContent = error.message; btn.disabled = false; }
+});
+
+// ---------- combos ----------
+let comboId = ""; let comboImg = ""; let comboAuto = true; let comboPhoto = null; let comboQty = {}; let comboFlavors = [];
+const comboNow = () => Object.entries(comboQty).filter(([, n]) => n > 0).map(([id, qty]) => ({ id, qty }));
+const comboReal = () => realPrice(comboNow(), (id) => comboFlavors.find((m) => m.id === id)?.price || 0);
+function syncCombo() {
+  $("cbErr").textContent = "";
+  const units = comboNow().reduce((s, p) => s + p.qty, 0); const real = comboReal(); const price = readPromo($("cbPrice").value);
+  $("cbReal").textContent = brl(real); $("cbReal").classList.toggle("cut", price > 0 && price < real);
+  $("cbUnits").textContent = units ? `(${units} alfajor${units === 1 ? "" : "es"})` : "";
+  $("cbSave").textContent = price > 0 && price < real ? `O cliente economiza ${brl(real - price)}` : "";
+}
+function openCombo(m = null) {
+  // Os preços valem como estão na lista, mesmo antes de salvar.
+  comboFlavors = sectionBody("cardapio").menu.filter((x) => !x.combo);
+  comboId = m?.id || ""; comboImg = m?.img || ""; comboPhoto = null; comboAuto = !m || Boolean(m.auto);
+  comboQty = Object.fromEntries((m?.combo || []).map((p) => [p.id, p.qty]));
+  $("comboTitle").textContent = m ? "Editar combo" : "Novo combo"; $("cbGo").textContent = m ? "Salvar combo" : "Colocar o combo no site"; $("cbGo").disabled = false;
+  $("cbName").value = m?.cobertura || ""; $("cbPrice").value = m?.promo ? num(m.promo) : ""; $("cbAvail").checked = m ? m.on : true; $("cbSuper").checked = Boolean(m?.super);
+  $("cbList").innerHTML = comboFlavors.map((f) => `<div class="cb-row${comboQty[f.id] ? " on" : ""}" data-id="${f.id}"><img src="${esc(f.img)}" alt=""><span><b>${esc(f.cobertura)}</b><small>${esc(f.recheio)} · ${brl(f.price)}${f.available ? "" : " · esgotado"}</small></span>
+    <span class="cb-qty"><button type="button" data-d="-1" aria-label="Tirar um ${esc(f.cobertura)} com ${esc(f.recheio)}">−</button><i>${comboQty[f.id] || 0}</i><button type="button" data-d="1" aria-label="Pôr um ${esc(f.cobertura)} com ${esc(f.recheio)}">+</button></span></div>`).join("");
+  $("cbPhoto").value = ""; comboPreview(comboImg); $("cbErr").textContent = "";
+  $("cbDel").hidden = !m; $("cbDel").disabled = false; $("cbDel").textContent = "Apagar este combo"; delete $("cbDel").dataset.sure;
+  syncCombo(); $("comboModal").hidden = false; $("comboForm").scrollTop = 0; $("cbList").scrollTop = 0;
+}
+function comboPreview(src) { $("cbPreview").hidden = !src; if (src) $("cbPreview").src = src; $("cbPhotoTxt").textContent = src ? "📷 Trocar foto" : "📷 Escolher foto (opcional)"; }
+const closeCombo = () => { $("comboModal").hidden = true; };
+$("addCombo").addEventListener("click", () => { try { openCombo(); } catch (error) { toast(error.message, true); } });
+$("comboClose").addEventListener("click", closeCombo);
+$("comboModal").addEventListener("dblclick", (e) => { if (e.target === $("comboModal")) closeCombo(); });
+$("cbPrice").addEventListener("input", syncCombo);
+$("cbList").addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-d]"); if (!btn) return;
+  const row = btn.closest(".cb-row"); const id = row.dataset.id;
+  comboQty[id] = Math.min(50, Math.max(0, (comboQty[id] || 0) + Number(btn.dataset.d)));
+  row.querySelector("i").textContent = comboQty[id]; row.classList.toggle("on", comboQty[id] > 0); syncCombo();
+});
+$("cbPhoto").addEventListener("change", async () => {
+  const file = $("cbPhoto").files[0]; if (!file) return;
+  try { comboPhoto = await squarePhoto(file); comboAuto = false; comboPreview(comboPhoto); $("cbErr").textContent = ""; }
+  catch { $("cbErr").textContent = "Essa foto não abriu. Escolha outra, em JPG ou PNG."; }
+});
+// Sem foto própria: junta as fotos de até 4 sabores do combo.
+async function comboCollage(parts) {
+  const imgs = await Promise.all(parts.slice(0, 4).map(async (p) => { const i = new Image(); i.src = comboFlavors.find((m) => m.id === p.id).img; await i.decode(); return i; }));
+  const S = 900; const H = S / 2;
+  const boxes = { 1: [[0, 0, S, S]], 2: [[0, 0, H, S], [H, 0, H, S]], 3: [[0, 0, H, S], [H, 0, H, H], [H, H, H, H]], 4: [[0, 0, H, H], [H, 0, H, H], [0, H, H, H], [H, H, H, H]] }[imgs.length];
+  const canvas = document.createElement("canvas"); canvas.width = S; canvas.height = S; const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, S, S);
+  imgs.forEach((img, i) => {
+    const [x, y, w, h] = boxes[i]; const k = Math.max(w / img.naturalWidth, h / img.naturalHeight); const sw = w / k; const sh = h / k; const gap = imgs.length > 1 ? 4 : 0;
+    ctx.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, x + gap, y + gap, w - gap * 2, h - gap * 2);
+  });
+  return canvas.toDataURL("image/jpeg", 0.86);
+}
+$("comboForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const err = (msg, el) => { $("cbErr").textContent = msg; if (el) $(el).focus(); };
+  const cobertura = $("cbName").value.trim(); const combo = comboNow(); const promo = readPromo($("cbPrice").value); const real = comboReal();
+  let menu;
+  try { menu = sectionBody("cardapio").menu; } catch (error) { return err(error.message); }
+  if (!cobertura) return err("Falta o nome do combo.", "cbName");
+  if (combo.reduce((s, p) => s + p.qty, 0) < 2) return err("Ponha pelo menos 2 alfajores no combo.");
+  if (!(promo > 0)) return err("Coloque o preço do combo.", "cbPrice");
+  if (promo >= real) return err(`O preço do combo precisa ser menor que o preço real (${brl(real)}).`, "cbPrice");
+  if (menu.some((m) => m.combo && m.id !== comboId && slug(m.cobertura) === slug(cobertura))) return err("Já existe um combo com esse nome.", "cbName");
+  if (!comboId && menu.length >= 100) return err("O cardápio já tem 100 itens. Apague algum antes.");
+  const groups = settings.groups.some((g) => g.id === COMBO_GROUP.id) ? settings.groups : [COMBO_GROUP, ...settings.groups];
+  if (groups.length > 20) return err("Já são 20 categorias. Apague os sabores de alguma antes.");
+  const btn = $("cbGo"); const label = btn.textContent; btn.disabled = true; btn.textContent = "Salvando…"; $("cbErr").textContent = "";
+  try {
+    // A montagem acompanha os sabores: refaz quando o combo muda.
+    const before = menu.find((m) => m.id === comboId);
+    if (!comboPhoto && comboAuto && (!comboImg || JSON.stringify(before?.combo) !== JSON.stringify(combo))) comboPhoto = await comboCollage(combo);
+    if (comboPhoto) { comboImg = (await api("/api/foto", { method: "POST", body: JSON.stringify({ data: comboPhoto.split(",")[1] }) })).img; comboPhoto = null; }
+    const on = $("cbAvail").checked;
+    const next = { id: comboId || freeId(`c_${slug(cobertura)}`, menu.map((m) => m.id)), group: COMBO_GROUP.id, cobertura, recheio: "", price: real, promo, img: comboImg, auto: comboAuto, super: $("cbSuper").checked, combo, on, available: on };
+    await saveMenu(comboId ? menu.map((m) => (m.id === comboId ? next : m)) : [next, ...menu], groups, comboId ? "Combo salvo ✓" : "Combo criado ✓ Já aparece no site.");
+  } catch (error) { err(error.message); }
+  btn.disabled = false; btn.textContent = label;
+});
+$("cbDel").addEventListener("click", async () => {
+  const btn = $("cbDel");
+  if (!btn.dataset.sure) { btn.dataset.sure = "1"; btn.textContent = "Toque de novo para apagar de vez"; return; }
+  btn.disabled = true;
+  try { await saveMenu(sectionBody("cardapio").menu.filter((m) => m.id !== comboId), settings.groups, "Combo apagado"); }
+  catch (error) { $("cbErr").textContent = error.message; btn.disabled = false; }
 });
 
 // Atualiza rótulos dos interruptores na hora
@@ -1118,14 +1209,19 @@ document.addEventListener("change", (e) => {
 
 // Vazio = sem desconto.
 const readPromo = (v) => (String(v).trim() ? parseNum(v) || 0 : 0);
+const realPrice = (combo, priceNow) => Math.round(combo.reduce((s, p) => s + priceNow(p.id) * p.qty, 0) * 100) / 100;
 function sectionBody(section) {
   if (section === "cardapio") {
+    const rowOf = (id) => document.querySelector(`.mrow[data-id="${id}"]`);
+    // Preço do sabor como está na lista agora: o preço real do combo acompanha.
+    const priceNow = (id) => { const el = rowOf(id)?.querySelector('[data-k="price"]'); return el ? parseNum(el.value) : settings.menu.find((m) => m.id === id)?.price || 0; };
     return {
       menu: settings.menu.map((m) => {
-        const row = document.querySelector(`.mrow[data-id="${m.id}"]`);
+        const row = rowOf(m.id);
         if (!row) return m;
-        const price = parseNum(row.querySelector('[data-k="price"]').value); const promo = readPromo(row.querySelector('[data-k="promo"]').value);
-        if (promo && !(promo < price)) throw new Error(`${m.cobertura} com ${m.recheio}: o preço com desconto precisa ser menor que ${brl(price)}.`);
+        const price = m.combo ? realPrice(m.combo, priceNow) : parseNum(row.querySelector('[data-k="price"]').value); const promo = readPromo(row.querySelector('[data-k="promo"]').value);
+        if (promo && !(promo < price)) throw new Error(`${m.combo ? m.cobertura : `${m.cobertura} com ${m.recheio}`}: o preço com desconto precisa ser menor que ${brl(price)}.`);
+        if (m.combo) { const on = row.querySelector('[data-k="available"]').checked; return { ...m, price, promo, on, available: on }; }
         return { ...m, price, promo, available: row.querySelector('[data-k="available"]').checked };
       }),
     };

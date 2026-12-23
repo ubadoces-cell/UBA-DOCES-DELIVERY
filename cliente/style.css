@@ -902,3 +902,8 @@ html[data-tema="escuro"] .btn-ghost{color:#d9ccff}
 :is(.fp,.ri-price,.item-price,.lp) s{color:var(--muted);font-weight:600;font-size:.82em}
 .p-off{display:inline-block;padding:2px 7px;border-radius:999px;background:var(--ok-soft);color:var(--ok);font-size:11px;font-weight:800;white-space:nowrap;vertical-align:1px}
 .feat-card .p-off{margin-top:4px}
+
+/* Combos */
+.cb-it{display:block}.cb-it b{color:var(--ink2)}
+.p-real{display:block;color:var(--muted);font-size:12px;font-weight:600;line-height:1.5}.item-price .p-real{font-size:14px}
+.super-tag{display:inline-block;align-self:flex-start;margin-bottom:5px;padding:3px 8px;border-radius:999px;background:var(--y,#ffcf3f);color:#3a2600;font-size:11px;font-weight:800;line-height:1.3}

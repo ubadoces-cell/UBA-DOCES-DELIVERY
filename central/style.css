@@ -735,3 +735,19 @@ input,textarea,select,[contenteditable]{-webkit-user-select:text;user-select:tex
 .money.promo span{padding-left:10px}.money.promo input{padding-left:8px;padding-right:6px;min-width:0}
 .mrow .money.promo input::placeholder{font-size:12px;letter-spacing:-.2px}
 @media(max-width:900px){.mrow{grid-template-columns:48px minmax(0,1fr) 124px;column-gap:10px}.mrow .money:not(.promo),.mrow .money.promo,.mrow .medit{grid-column:3}}
+
+/* Combos */
+#comboModal{z-index:2147482000}.menu-acts{display:flex;gap:10px;flex-wrap:wrap}
+.cb-list{max-height:min(300px,38dvh);overflow:auto;border:1px solid var(--edge);border-radius:14px;padding:4px 10px}
+.cb-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--edge)}.cb-row:last-child{border:none}
+.modal-in.item-in .cb-row img{width:42px;height:42px;max-width:none;margin:0;padding:0;border-radius:10px;object-fit:cover}
+.cb-row > span:nth-child(2){flex:1;min-width:0}.cb-row b{display:block;font-size:14px}.cb-row small{font-size:12px;color:var(--muted)}
+.cb-qty{display:flex;align-items:center;gap:4px}.cb-qty i{font-style:normal;font-weight:800;min-width:24px;text-align:center;color:var(--muted)}.cb-row.on .cb-qty i{color:var(--ok)}
+.cb-qty button{width:36px;height:36px;border-radius:50%;border:1px solid var(--accent-line);background:var(--accent-tint);color:var(--accent);font-size:19px;font-weight:800;line-height:1}
+.cb-sum{display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-weight:700}.cb-sum small{color:var(--muted);font-weight:500}.cb-sum b{font-size:18px}.cb-sum b.cut{text-decoration:line-through;color:var(--muted)}
+.cb-save{min-height:19px;margin:7px 0 10px;color:var(--ok);font-weight:800;font-size:13.5px}
+.cb-price small{display:block}.mrow .cb-price{padding-left:12px}.mrow small.cb-miss{display:block;color:var(--bad);font-weight:700}
+.modal-in.item-in #cbPreview[hidden]{display:none}
+@media(max-width:900px){.menu-acts{width:100%}.menu-acts .btn{flex:1;width:auto!important;padding:13px 8px;font-size:14px}.mrow .cb-price{grid-column:3}.mrow .money.promo input::placeholder{font-size:11px}.mrow .money.promo span{padding-left:8px}.mrow .money.promo input{padding-left:5px;padding-right:2px}}
+.sw-sub{display:block;font-weight:500;font-size:12px;color:var(--muted)}.mrow small.cb-super{display:block;color:#ffcf3f;font-weight:700}
+@media(max-width:900px){.mrow.cb > div:first-of-type{grid-column:2/4}.mrow.cb .cb-price{grid-column:1/3;grid-row:2;padding-left:4px}.mrow.cb .money.promo{grid-row:2}.mrow.cb .avail{grid-row:3}.mrow.cb .medit{grid-row:3}}

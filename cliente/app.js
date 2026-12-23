@@ -1,7 +1,7 @@
 import { mountTabbar } from "/tabbar.js?v=1";
 import {
-  DAY_NAMES, DEFAULT_SETTINGS, bairroMin, brl, buildOrder, cleanLocation, feeFor, findBairro, mapsUrl, normalizeSettings, paymentOptions, paymentText, phoneKey, priceOf, storeStatus, whatsappText, PROMO_FIRST, CREDIT_MAX_CHANGE, isPixCode,
-} from "/shared/store.js?v=18";
+  DAY_NAMES, DEFAULT_SETTINGS, bairroMin, brl, buildOrder, cleanLocation, feeFor, findBairro, mapsUrl, normalizeSettings, paymentOptions, itemTitle, paymentText, phoneKey, priceOf, storeStatus, whatsappText, PROMO_FIRST, CREDIT_MAX_CHANGE, isPixCode,
+} from "/shared/store.js?v=19";
 
 // ---------- utilidades ----------
 const $ = (id) => document.getElementById(id);
@@ -48,7 +48,8 @@ let skippedEntrega = false;
 let view = "home";
 let tabbar = null; // barra de abas de vidro (montada logo antes de goView)
 const byId = (id) => settings.menu.find((m) => m.id === id);
-const itemName = (m) => `${m.cobertura} + ${m.recheio}`;
+const itemName = itemTitle;
+const withText = (m) => (m.combo ? m.recheio : `com ${m.recheio.toLowerCase()}`);
 
 // histórico (migra o "último pedido" da versão anterior)
 let history = load(HIST_KEY, []);
@@ -81,6 +82,26 @@ async function checkEligibility(force = false) {
     return promo.elig.ok;
   } catch { return null; }
 }
+// ---------- super promocional: 1 por cliente, só na 1ª compra ----------
+// Quem decide é o servidor; aqui o combo só deixa de ser oferecido para quem já comprou.
+let buyer = { key: "", first: true };
+const boughtBefore = () => history.some((h) => h.status !== "cancelado") || (buyer.key !== "" && buyer.key === formKey() && !buyer.first);
+const maxQty = (m) => (m.super ? 1 : 200);
+function syncSuper() {
+  const block = boughtBefore(); let changed = false; let removed = "";
+  for (const m of settings.menu.filter((x) => x.super)) {
+    const off = block && (m.available || m.superOff);
+    if (off === Boolean(m.superOff)) continue;
+    m.superOff = off; m.available = !off; changed = true;
+    if (off && cart[m.id]) { removed = m.cobertura; delete cart[m.id]; delete notes[m.id]; }
+  }
+  if (!changed) return;
+  save(CART_KEY, cart); save(NOTES_KEY, notes);
+  renderFeat(); renderMenu(); observeGroups(); applySearch(); renderBag(); if (!$("flow").hidden) renderFlow();
+  if (removed) toast(`${removed} é só da 1ª compra e saiu da sacola.`);
+}
+const soonText = (m) => (m.superOff ? "Só na 1ª compra" : "Volta em breve");
+const superTag = (m) => (m.super ? '<span class="super-tag">🔥 Super promo · 1 por cliente, na 1ª compra</span>' : "");
 // ---------- crédito do troco ----------
 // Saldo deste WhatsApp (o servidor é quem manda; aqui só mostramos e descontamos na conta).
 let credit = { key: "", value: 0 };
@@ -99,7 +120,9 @@ async function refreshCredit() {
   try {
     const r = await fetch(`/api/orders?primeiro=${digits}`, { cache: "no-store" });
     if (!r.ok) return;
-    setCredit(digits, (await r.json()).credit);
+    const d = await r.json();
+    buyer = { key: phoneKey(digits), first: d.first !== false }; syncSuper();
+    setCredit(digits, d.credit);
   } catch { /* sem sinal: segue sem mostrar crédito */ }
 }
 function renderCredit() {
@@ -178,7 +201,7 @@ function bagFromLink() {
   let any = false;
   for (const part of raw.split(",").slice(0, 60)) {
     const [id, n] = part.split(":"); const qty = Math.min(200, Math.trunc(Number(n)));
-    if (byId(id)?.available && qty > 0) { cart[id] = qty; any = true; }
+    if (byId(id)?.available && qty > 0) { cart[id] = Math.min(qty, maxQty(byId(id))); any = true; }
   }
   return any;
 }
@@ -196,10 +219,11 @@ async function boot() {
   } catch { online = false; }
   status = storeStatus(settings);
   cameWithBag = bagFromLink(); countStep("abriu"); if (inApp) countStep("abriu_rede");
-  for (const id of Object.keys(cart)) { const m = byId(id); if (!m || !m.available) { delete cart[id]; delete notes[id]; } }
+  for (const id of Object.keys(cart)) { const m = byId(id); if (!m || !m.available) { delete cart[id]; delete notes[id]; } else cart[id] = Math.min(cart[id], maxQty(m)); }
   save(CART_KEY, cart); save(NOTES_KEY, notes);
   renderStore(); renderCats(); renderFeat(); renderMenu(); fillBairros(); fillMe(); renderProfile(); renderBag(); renderOrders();
   observeGroups();
+  syncSuper();
   renderPromoChip(); checkEligibility(); refreshCredit();
   if (cameWithBag && count()) { countStep("sacola"); openFlow("order"); } else maybePromo();
   refreshOrders();
@@ -245,7 +269,9 @@ function renderCats() {
 
 // Com desconto: preço novo em verde, o antigo cortado e quanto a pessoa economiza.
 const hasPromo = (m) => priceOf(m) < m.price;
-const priceHtml = (m) => (hasPromo(m) ? `<span class="p-new">${brl(priceOf(m))}</span> <s>${brl(m.price)}</s> <span class="p-off">−${brl(m.price - priceOf(m))}</span>` : brl(m.price));
+const comboList = (m) => m.combo.map((p) => { const f = byId(p.id); return f ? `<span class="cb-it"><b>${p.qty}×</b> ${esc(itemName(f))}</span>` : ""; }).join("");
+// Combo: preço real cortado em cima e o preço do combo embaixo.
+const priceHtml = (m) => (hasPromo(m) && m.combo ? `<span class="p-real">Preço real <s>${brl(m.price)}</s></span><span class="p-new">${brl(priceOf(m))}</span> <span class="p-off">−${brl(m.price - priceOf(m))}</span>` : hasPromo(m) ? `<span class="p-new">${brl(priceOf(m))}</span> <s>${brl(m.price)}</s> <span class="p-off">−${brl(m.price - priceOf(m))}</span>` : brl(m.price));
 const priceLabel = (m) => (hasPromo(m) ? `de ${brl(m.price)} por ${brl(priceOf(m))}` : brl(m.price));
 
 function renderFeat() {
@@ -253,16 +279,16 @@ function renderFeat() {
   $("featBlock").hidden = !picks.length;
   $("feat").innerHTML = picks.map((m) => `<button type="button" class="feat-card" data-item="${m.id}">
     <img src="${esc(m.img)}" alt="" width="150" height="150" loading="lazy">
-    <div class="fb"><div class="fn">${esc(m.cobertura)}</div><div class="fr">com ${esc(m.recheio.toLowerCase())}</div><div class="fp">${priceHtml(m)}</div></div></button>`).join("");
+    <div class="fb"><div class="fn">${esc(m.cobertura)}</div><div class="fr">${esc(withText(m))}</div><div class="fp">${priceHtml(m)}</div></div></button>`).join("");
 }
 
 function row(m) {
   const q = cart[m.id] || 0;
   return `<article class="row-item${m.available ? "" : " off"}" id="it-${m.id}" data-name="${esc(norm(`${m.cobertura} ${m.recheio}`))}">
     <button type="button" class="ri-main" data-item="${m.id}" aria-label="${esc(itemName(m))}, ${m.available ? priceLabel(m) : "volta em breve"}">
-      <span class="ri-txt"><span class="ri-name">${esc(m.cobertura)}</span>
-        <span class="ri-desc">recheio de <em>${esc(m.recheio.toLowerCase())}</em></span>
-        ${m.available ? `<span class="ri-price">${priceHtml(m)}</span>` : '<span class="soon">Volta em breve</span>'}</span>
+      <span class="ri-txt">${superTag(m)}<span class="ri-name">${esc(m.cobertura)}</span>
+        <span class="ri-desc">${m.combo ? comboList(m) : `recheio de <em>${esc(m.recheio.toLowerCase())}</em>`}</span>
+        ${m.available ? `<span class="ri-price">${priceHtml(m)}</span>` : `<span class="soon">${soonText(m)}</span>`}</span>
       <span class="ri-ph"><img src="${esc(m.img)}" alt="" width="108" height="108" loading="lazy">${q ? `<span class="ri-qty">${q}</span>` : ""}</span>
     </button>
     ${m.available ? `<button type="button" class="ri-add" data-quick="${m.id}" aria-label="Adicionar 1 ${esc(itemName(m))}">${PLUS}</button>` : ""}
@@ -344,7 +370,9 @@ function feeCell(fee) {
 function setQty(id, qty) {
   const m = byId(id);
   if (!m || !m.available) return;
-  qty = Math.max(0, Math.min(200, qty));
+  if (qty > maxQty(m)) toast("O super promocional é 1 por cliente.");
+  qty = Math.max(0, Math.min(maxQty(m), qty));
+  if (qty && m.super && Object.keys(cart).some((k) => k !== id && byId(k)?.super)) { toast("Só dá para levar 1 super promocional. Tire o outro da sacola antes."); return; }
   if (qty) { cart[id] = qty; countStep("sacola"); } else { delete cart[id]; delete notes[id]; }
   save(CART_KEY, cart); save(NOTES_KEY, notes);
   refreshRow(id);
@@ -392,10 +420,10 @@ function openItem(id) {
   sheetItem = m;
   const inCart = cart[id] || 0;
   sheetQty = inCart || 1;
-  $("itImg").src = m.img; $("itImg").alt = `Alfajor de ${m.cobertura} com recheio de ${m.recheio}`;
-  $("itName").textContent = itemName(m);
-  $("itDesc").textContent = `Alfajor artesanal de ${m.cobertura.toLowerCase()} com recheio de ${m.recheio.toLowerCase()}. Feito à mão pela UBA.`;
-  if (m.available) $("itPrice").innerHTML = priceHtml(m); else $("itPrice").textContent = "Volta em breve";
+  $("itImg").src = m.img; $("itImg").alt = m.combo ? itemName(m) : `Alfajor de ${m.cobertura} com recheio de ${m.recheio}`;
+  $("itName").textContent = m.combo ? m.cobertura : itemName(m);
+  if (m.combo) $("itDesc").innerHTML = superTag(m) + comboList(m); else $("itDesc").textContent = `Alfajor artesanal de ${m.cobertura.toLowerCase()} com recheio de ${m.recheio.toLowerCase()}. Feito à mão pela UBA.`;
+  if (m.available) $("itPrice").innerHTML = priceHtml(m); else $("itPrice").textContent = soonText(m);
   $("itNote").value = notes[id] || ""; noteCount();
   $("itNote").closest(".item-body").querySelector(".obs-label").hidden = !m.available;
   $("itNote").hidden = !m.available;
@@ -406,10 +434,10 @@ function openItem(id) {
 function syncItemBar() {
   const m = sheetItem; const inCart = cart[m.id] || 0;
   $("itQty").textContent = sheetQty;
-  $("itMinus").disabled = sheetQty <= (inCart ? 0 : 1);
+  $("itMinus").disabled = sheetQty <= (inCart ? 0 : 1); $("itPlus").disabled = sheetQty >= maxQty(m);
   const add = $("itAdd");
   add.disabled = false;
-  if (!m.available) { $("itAddTxt").textContent = "Volta em breve"; $("itAddTotal").textContent = ""; add.disabled = true; return; }
+  if (!m.available) { $("itAddTxt").textContent = soonText(m); $("itAddTotal").textContent = ""; add.disabled = true; return; }
   if (inCart && sheetQty === 0) { $("itAddTxt").textContent = "Remover da sacola"; $("itAddTotal").textContent = ""; return; }
   $("itAddTxt").textContent = inCart ? "Atualizar" : "Adicionar";
   $("itAddTotal").textContent = brl(priceOf(m) * sheetQty);
@@ -417,7 +445,7 @@ function syncItemBar() {
 const noteCount = () => { $("itNoteCount").textContent = `${$("itNote").value.length}/100`; };
 $("itNote").addEventListener("input", noteCount);
 $("itMinus").addEventListener("click", () => { sheetQty = Math.max(0, sheetQty - 1); syncItemBar(); });
-$("itPlus").addEventListener("click", () => { sheetQty = Math.min(200, sheetQty + 1); syncItemBar(); });
+$("itPlus").addEventListener("click", () => { sheetQty = Math.min(maxQty(sheetItem), sheetQty + 1); syncItemBar(); });
 $("itAdd").addEventListener("click", () => {
   const m = sheetItem; const had = cart[m.id] || 0;
   const note = $("itNote").value.trim();
@@ -603,7 +631,7 @@ function renderLines() {
   $("lines").innerHTML = entries.map(([id, n]) => {
     const m = byId(id);
     return `<div class="line"><img src="${esc(m.img)}" alt="" width="56" height="56">
-      <div class="n">${esc(m.cobertura)}<small>recheio de ${esc(m.recheio.toLowerCase())}</small>${notes[id] ? `<span class="ln-note">“${esc(notes[id])}”</span>` : ""}</div>
+      <div class="n">${esc(m.cobertura)}<small>${m.combo ? comboList(m) : `recheio de ${esc(m.recheio.toLowerCase())}`}</small>${notes[id] ? `<span class="ln-note">“${esc(notes[id])}”</span>` : ""}</div>
       <div class="line-right"><span class="lp">${hasPromo(m) ? `<s>${brl(m.price * n)}</s> ` : ""}${brl(priceOf(m) * n)}</span>
         <div class="qty"><button type="button" data-lminus="${id}" aria-label="Tirar um ${esc(itemName(m))}">${MINUS}</button><b>${n}</b><button type="button" data-lplus="${id}" aria-label="Pôr mais um ${esc(itemName(m))}">${PLUS}</button></div></div></div>`;
   }).join("");
@@ -658,7 +686,7 @@ function validatePagamento() {
   const covered = grossTotal() > 0 && cartTotal() === 0;
   if (!method && !covered) return ["Escolha como vai pagar."];
   if (method === "dinheiro" && !document.querySelector('input[name="needsChange"]:checked')) return ["Precisa de troco? Marque sim ou não."];
-  const { errors } = buildOrder(settings, readForm(), { pixOnline, firstOrder: promoActive(), credit: creditAvail() });
+  const { errors } = buildOrder(settings, readForm(), { pixOnline, firstOrder: promoActive(), credit: creditAvail(), firstBuy: !boughtBefore() });
   if (errors.length) return [errors[0], /troco/i.test(errors[0]) && $("changeMore").hidden === false ? "f-change" : null];
   return null;
 }
@@ -939,7 +967,7 @@ async function submit() {
   // Confere de novo com o servidor se este WhatsApp ainda tem o frete grátis, antes de mostrar o total final.
   if (promo.accepted) { await checkEligibility(true); if (!$("flow").hidden) renderFlow(); }
   const input = readForm();
-  const check = buildOrder(settings, input, { pixOnline, firstOrder: promoActive(), credit: creditAvail() });
+  const check = buildOrder(settings, input, { pixOnline, firstOrder: promoActive(), credit: creditAvail(), firstBuy: !boughtBefore() });
   if (check.errors.length) { showErr(check.errors[0]); return; }
   saveMe(true); renderProfile();
   const btn = $("next");
@@ -950,6 +978,7 @@ async function submit() {
     const data = await r.json().catch(() => ({}));
     if (r.status === 503) throw Object.assign(new Error("offline"), { offline: true });
     if (r.status === 409 && data.suggest) { askBairro(data.suggest); return; }
+    if (!r.ok) refreshCredit(); // já comprou antes: o super promocional sai da sacola com aviso
     if (!r.ok) throw new Error(data.error || "Não deu pra enviar agora. Tente de novo.");
     countStep("pedido");
     const entry = { id: data.id, token: data.token, order: data.order, at: data.createdAt, pix: data.pix, status: "novo" };
@@ -963,7 +992,7 @@ async function submit() {
     cart = {}; notes = {}; save(CART_KEY, cart); save(NOTES_KEY, notes);
     $("f-notes").value = ""; $("noteBox").hidden = true; $("noteToggle").hidden = false;
     bought.forEach(refreshRow);
-    closeFlow(); renderBag(); renderOrders();
+    syncSuper(); closeFlow(); renderBag(); renderOrders();
     step = 1;
     showDone(entry, true);
   } catch (error) {
@@ -1234,7 +1263,7 @@ function repeatOrder(id) {
   let added = 0; let missing = 0;
   for (const i of h.order.items) {
     const m = byId(i.id);
-    if (m && m.available) { cart[i.id] = Math.min(200, (cart[i.id] || 0) + i.qty); added += i.qty; refreshRow(i.id); } else missing += 1;
+    if (m && m.available) { cart[i.id] = Math.min(maxQty(m), (cart[i.id] || 0) + i.qty); added += i.qty; refreshRow(i.id); } else missing += 1;
   }
   save(CART_KEY, cart); renderBag();
   if (!added) { toast("Esses sabores estão esgotados agora."); return; }

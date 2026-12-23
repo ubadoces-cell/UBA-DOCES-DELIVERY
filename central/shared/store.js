@@ -107,6 +107,35 @@ const hour = (value) => {
   return Number.isFinite(n) && n >= 0 && n <= 24 ? n : null;
 };
 
+// Combo: um item do cardápio feito de outros sabores, em combo: [{ id, qty }]. cobertura guarda o nome do combo.
+export const COMBO_GROUP = { id: "combos", title: "Combos", sub: "mais alfajores por um preço melhor" };
+function comboParts(list) {
+  const parts = new Map();
+  for (const p of list.slice(0, 40)) {
+    const id = text(p?.id, 60); const qty = Math.trunc(Number(p?.qty));
+    if (id && qty > 0) parts.set(id, Math.min(50, (parts.get(id) || 0) + qty));
+  }
+  return [...parts].map(([id, qty]) => ({ id, qty }));
+}
+// O preço real do combo é sempre a soma dos sabores, e ele só fica à venda quando todos os sabores têm.
+// "super" (super promocional): 1 por cliente e só na primeira compra dele.
+// "on" guarda o que a Central escolheu: quando o sabor volta, o combo volta sozinho.
+function withCombos(menu) {
+  const flavors = new Map(menu.filter((m) => !m.combo).map((m) => [m.id, m]));
+  return menu.map(({ offer, ...m }) => {
+    if (!m.combo) return m;
+    const parts = m.combo.map((p) => ({ ...p, m: flavors.get(p.id) }));
+    const price = money(parts.reduce((sum, p) => sum + (p.m?.price || 0) * p.qty, 0));
+    return {
+      ...m, price, promo: offer < price ? offer : 0, available: m.on && price > 0 && parts.every((p) => p.m?.available),
+      recheio: parts.filter((p) => p.m).map((p) => `${p.qty}× ${p.m.cobertura} + ${p.m.recheio}`).join(", "),
+    };
+  });
+}
+// Nome do item no pedido. No combo vai junto o que tem dentro, para quem separa e para quem entrega.
+export const itemTitle = (m) => (m.combo ? `${m.cobertura} (${m.recheio})` : `${m.cobertura} + ${m.recheio}`);
+const unitsOf = (m) => (m.combo ? m.combo.reduce((sum, p) => sum + p.qty, 0) : 1);
+
 export function normalizeSettings(raw) {
   const s = raw && typeof raw === "object" ? raw : {};
   const d = DEFAULT_SETTINGS;
@@ -123,7 +152,7 @@ export function normalizeSettings(raw) {
     .slice(0, 20);
   const groupIds = new Set(groups.map((g) => g.id));
   const seen = new Set();
-  const menu = (Array.isArray(s.menu) ? s.menu : d.menu)
+  const menu = withCombos((Array.isArray(s.menu) ? s.menu : d.menu)
     .map((m) => ({
       id: text(m?.id, 60).replace(/[^a-z0-9_-]/gi, ""),
       group: text(m?.group, 40),
@@ -134,9 +163,10 @@ export function normalizeSettings(raw) {
       promo: money(m?.promo, 0) < money(m?.price, 0) ? money(m?.promo, 0) : 0,
       img: /^(\/assets\/img\/[a-z0-9_.-]+|\/api\/foto\?id=[a-z0-9_-]{8,40})$/i.test(String(m?.img || "")) ? String(m.img) : "/assets/img/logo.png",
       available: m?.available !== false,
+      ...(Array.isArray(m?.combo) ? { combo: comboParts(m.combo), on: (m.on ?? m.available) !== false, offer: money(m?.promo, 0), auto: m.auto === true, super: m.super === true } : {}),
     }))
-    .filter((m) => m.id && !seen.has(m.id) && seen.add(m.id) && groupIds.has(m.group) && m.price > 0)
-    .slice(0, 100);
+    .filter((m) => m.id && !seen.has(m.id) && seen.add(m.id) && groupIds.has(m.group) && (m.price > 0 || m.combo?.length))
+    .slice(0, 100));
   // Entradas antigas ({ bairro, fee }) viram mínimo 0 e ativo.
   // Regra do CHICABA: bairro sem valor de taxa fica desativado até ganhar um preço.
   const feeKeys = new Set();
@@ -327,7 +357,8 @@ export function mapsUrl(c) {
 
 // firstOrder: o chamador (servidor) já conferiu que esse WhatsApp ainda não fez nenhum pedido.
 // credit: saldo de crédito do troco desse WhatsApp (o servidor consulta; o app só mostra). Vale a menos que body.useCredit === false.
-export function buildOrder(settings, input, { pixOnline = false, firstOrder = false, credit = 0 } = {}) {
+// firstBuy: esse WhatsApp nunca comprou, então pode levar o super promocional.
+export function buildOrder(settings, input, { pixOnline = false, firstOrder = false, credit = 0, firstBuy = false } = {}) {
   const errors = [];
   const body = input && typeof input === "object" ? input : {};
   const c = body.customer && typeof body.customer === "object" ? body.customer : {};
@@ -355,15 +386,18 @@ export function buildOrder(settings, input, { pixOnline = false, firstOrder = fa
     const m = byId.get(String(line?.id || ""));
     const n = Math.trunc(Number(line?.qty));
     if (!m || !Number.isFinite(n) || n <= 0) continue;
-    if (!m.available) { errors.push(`${m.cobertura} + ${m.recheio} está esgotado agora.`); continue; }
+    if (!m.available) { errors.push(`${m.combo ? m.cobertura : itemTitle(m)} está esgotado agora.`); continue; }
     qty.set(m.id, Math.min(200, (qty.get(m.id) || 0) + n));
   }
   const items = [...qty].map(([id, n]) => {
     const m = byId.get(id);
-    return { id, name: `${m.cobertura} + ${m.recheio}`, qty: n, price: priceOf(m), total: money(priceOf(m) * n) };
+    return { id, name: itemTitle(m), qty: n, price: priceOf(m), total: money(priceOf(m) * n) };
   });
   if (!items.length) errors.push("Seu carrinho está vazio.");
-  const count = items.reduce((s, i) => s + i.qty, 0);
+  const supers = items.filter((i) => byId.get(i.id).super);
+  if (supers.length && !firstBuy) errors.push(`${byId.get(supers[0].id).cobertura} é só para a primeira compra. Tire da sacola para continuar.`);
+  else if (supers.reduce((s, i) => s + i.qty, 0) > 1) errors.push("O super promocional é 1 por cliente. Deixe só 1 na sacola.");
+  const count = items.reduce((s, i) => s + i.qty * unitsOf(byId.get(i.id)), 0);
   if (count > 300) errors.push("Para pedidos acima de 300 alfajores, chame a gente no WhatsApp.");
 
   const subtotal = money(items.reduce((s, i) => s + i.total, 0));

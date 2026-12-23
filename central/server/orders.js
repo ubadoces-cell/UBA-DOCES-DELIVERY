@@ -50,6 +50,14 @@ export async function hasPriorOrder(sql, phone) {
   return rows.some((r) => phoneKey(r.phone) === key);
 }
 
+// Dois envios ao mesmo tempo: existe um pedido desse WhatsApp feito antes deste?
+export async function hasEarlierOrder(sql, phone, id) {
+  const key = phoneKey(phone);
+  const rows = await sql.query(`SELECT regexp_replace(customer->>'phone','\\D','','g') AS phone FROM delivery_orders
+    WHERE status <> 'cancelado' AND id < $2 AND regexp_replace(customer->>'phone','\\D','','g') LIKE $1 LIMIT 50`, [`%${key.slice(2)}`, id]);
+  return rows.some((r) => phoneKey(r.phone) === key);
+}
+
 // Pagamento na chegada. Pedido já pago online (Pix/crédito) pula a cobrança.
 export const needsCharge = (row) => collectInfo(row).kind !== "pago";
 // Só entrega pedido pago na entrega depois que o pagamento foi confirmado.
