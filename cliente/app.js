@@ -277,9 +277,11 @@ const priceLabel = (m) => (hasPromo(m) ? `de ${brl(m.price)} por ${brl(priceOf(m
 
 function renderFeat() {
   // Os 6 primeiros que têm; o esgotado que estaria entre eles continua aparecendo, em cinza, no fim.
-  const have = settings.menu.filter((m) => m.available).slice(0, 6);
-  const last = settings.menu.indexOf(have.at(-1));
-  const picks = have.length ? [...have, ...settings.menu.slice(0, have.length < 6 ? undefined : last).filter((m) => !m.available && !m.superOff)] : [];
+  // Combo só aparece na parte Combos.
+  const flavors = settings.menu.filter((m) => !m.combo);
+  const have = flavors.filter((m) => m.available).slice(0, 6);
+  const last = flavors.indexOf(have.at(-1));
+  const picks = have.length ? [...have, ...flavors.slice(0, have.length < 6 ? undefined : last).filter((m) => !m.available)] : [];
   $("featBlock").hidden = !picks.length;
   $("feat").innerHTML = picks.map((m) => `<button type="button" class="feat-card${m.available ? "" : " off"}" data-item="${m.id}">
     ${outTag(m)}<img src="${esc(m.img)}" alt="" width="150" height="150" loading="lazy">
@@ -329,7 +331,7 @@ function observeGroups() { document.querySelectorAll(".grp").forEach((g) => io.o
 function applySearch() {
   const q = norm($("search").value.trim());
   $("searchX").hidden = !q;
-  $("featBlock").hidden = Boolean(q) || !settings.menu.some((m) => m.available);
+  $("featBlock").hidden = Boolean(q) || !settings.menu.some((m) => m.available && !m.combo);
   $("cats").hidden = Boolean(q);
   let any = false;
   document.querySelectorAll(".grp").forEach((g) => {
