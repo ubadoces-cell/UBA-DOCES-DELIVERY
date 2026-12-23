@@ -38,3 +38,22 @@ export async function saveSettings(sql, settings) {
     [JSON.stringify(clean)]);
   return { settings: normalizeSettings(withStoreDefaults(clean)), updatedAt: rows[0].updated_at };
 }
+
+// A Central manda só o que mudou no cardápio (menuDiff). Assim, uma tela aberta há tempo em outro aparelho
+// não apaga combo, sabor ou preço que foi salvo depois.
+// menuDiff: { edit: { id: { campo: valor } }, add: [itens], first: true (novos no começo), remove: [ids], groups: [categorias novas] }
+export function mergeMenu(current, body) {
+  const { menuDiff: diff, ...rest } = body && typeof body === "object" ? body : {};
+  const next = { ...current, ...rest };
+  if (!diff || typeof diff !== "object") return next;
+  const remove = new Set(Array.isArray(diff.remove) ? diff.remove : []);
+  const edit = new Map(Object.entries(diff.edit || {}));
+  const menu = current.menu.filter((m) => !remove.has(m.id)).map((m) => (edit.has(m.id) ? { ...m, ...edit.get(m.id), id: m.id } : m));
+  const have = new Set(menu.map((m) => m.id));
+  const add = (Array.isArray(diff.add) ? diff.add : []).filter((m) => m?.id && !have.has(m.id));
+  next.menu = diff.first ? [...add, ...menu] : [...menu, ...add];
+  const known = new Set(current.groups.map((g) => g.id));
+  const groups = (Array.isArray(diff.groups) ? diff.groups : []).filter((g) => g?.id && !known.has(g.id));
+  next.groups = diff.first ? [...groups, ...current.groups] : [...current.groups, ...groups];
+  return next;
+}

@@ -25,6 +25,18 @@ let orders = [];
 let board = "ativos";
 let mobileCol = "novo";
 let settings = null;
+// Gravação automática: seção -> true (pronta para gravar) ou false (ainda digitando ou com erro).
+const dirty = new Map(); const revs = {}; const saveTimers = {}; const saving = {}; let loadedAt = 0;
+const isDirty = (section) => dirty.has(section);
+const clean = (section) => { dirty.delete(section); clearTimeout(saveTimers[section]); delete saveTimers[section]; };
+// Uma gravação de cada vez, na ordem. keepalive: termina mesmo se a página for atualizada no meio.
+let putQueue = Promise.resolve(); let putting = 0;
+function putConfig(body) {
+  const send = () => api("/api/config", { method: "PUT", body: JSON.stringify(body), keepalive: true });
+  const run = putting ? putQueue.then(send) : send();
+  putting += 1; putQueue = run.catch(() => {}).finally(() => { putting -= 1; });
+  return run;
+}
 let pixOnline = false;
 let dbOnline = true;
 let known = null;
@@ -186,7 +198,7 @@ $("soundOn").addEventListener("click", async () => {
 });
 // O navegador só libera som depois de um toque: religa sozinho em qualquer toque se já foi ligado antes.
 document.addEventListener("pointerup", () => { if (localStorage.getItem(SOUND_KEY) && audio?.state !== "running") wakeAudio(); });
-document.addEventListener("visibilitychange", () => { if (!document.hidden && secret) { if (audio) wakeAudio(); loadOrders(); } });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && secret) { if (audio) wakeAudio(); loadOrders(); refreshConfig(); } });
 
 // Música e faixa amarela enquanto existir pedido sem aceitar.
 const waitingNew = () => orders.filter((o) => o.status === "novo").sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
@@ -590,7 +602,11 @@ document.addEventListener("click", async (e) => {
   }
   const save = e.target.closest("[data-save]");
   if (save) { saveSection(save.dataset.save, save); return; }
-  if (e.target.closest(".del")) e.target.closest("tr").remove();
+  if (e.target.closest(".del")) {
+    const tr = e.target.closest("tr"); const name = tr.querySelector('[data-k="name"]').value.trim();
+    if (tr.dataset.id && !confirm(`Tirar ${name || "este entregador"}? Ele não entra mais no app.`)) return;
+    tr.remove(); touched("entregadores");
+  }
 });
 
 document.addEventListener("change", async (e) => {
@@ -787,7 +803,7 @@ async function loadConfig() {
   pixOnline = Boolean(data.pixOnline);
   dbOnline = Boolean(data.database);
   if (!dbOnline) toast("Banco de dados desligado: as alterações não vão salvar.", true);
-  renderStore(); renderSettings();
+  renderStore(); renderSettings(); loadedAt = Date.now();
 }
 
 function renderStore() {
@@ -811,20 +827,19 @@ async function saveMode(mode) {
   const prev = settings.mode;
   settings.mode = mode; renderStore();
   try {
-    const data = await api("/api/config", { method: "PUT", body: JSON.stringify({ mode }) });
+    const data = await putConfig({ mode });
     settings = normalizeSettings(data.settings); renderStore();
     toast(mode === "fechado" ? "Loja fechada: ninguém consegue pedir agora" : mode === "aberto" ? "Loja aberta agora" : "Loja no automático");
   } catch (error) { settings.mode = prev; renderStore(); toast(error.message, true); }
 }
 
 // ---------- taxas de entrega (áreas e bairros, no jeito do painel do Quero) ----------
-// Rascunho da lista: só vai para o banco no "Salvar taxas".
+// Rascunho da lista: cada mudança vai sozinha para o banco.
 let feeDraft = [];
-let feesDirty = false;
 const sortFees = (list) => list.sort((a, b) => a.bairro.localeCompare(b.bairro, "pt-BR", { sensitivity: "base" }));
 
 function renderTaxas() {
-  if (feesDirty) return; // não apaga o que está sendo editado
+  if (isDirty("taxas")) return; // não apaga o que está sendo editado
   feeDraft = sortFees(settings.fees.map((f) => ({ ...f })));
   $("txCity").textContent = FEES_CITY;
   $("txFree").checked = settings.freeDelivery;
@@ -871,10 +886,7 @@ function countFees() {
   $("txCount").classList.toggle("none", on === 0);
 }
 function syncTaxOpts() { $("txDiscBox").classList.toggle("hidden", !$("txDiscOn").checked); }
-function feesChanged() {
-  feesDirty = true;
-  const ok = $("ok-taxas"); ok.textContent = "Alterações não salvas"; ok.classList.remove("bad"); ok.classList.add("pending");
-}
+const feesChanged = (done = true) => touched("taxas", done);
 function setActive(i, active) {
   if (active && !(feeDraft[i].fee > 0)) { toast(`Coloque a taxa de ${feeDraft[i].bairro} antes de ativar.`, true); return; }
   feeDraft[i].active = active;
@@ -896,6 +908,7 @@ $("view-taxas").addEventListener("click", (e) => {
   }
   if (e.target.closest("#txAllOn, #txAllOff")) {
     const active = Boolean(e.target.closest("#txAllOn"));
+    if (!active && !confirm("Parar as entregas em todos os bairros agora?")) return;
     feeDraft.forEach((f) => { f.active = active && f.fee > 0; }); drawFees(); feesChanged();
     toast(active ? "Bairros com taxa ativos" : "Todos os bairros inativos");
     return;
@@ -903,20 +916,27 @@ $("view-taxas").addEventListener("click", (e) => {
   if (e.target.closest("#txSameGo")) {
     if (!$("txSame").value.trim()) { toast("Digite a taxa que vai valer para todos os bairros.", true); $("txSame").focus(); return; }
     const fee = parseNum($("txSame").value);
+    if (!confirm(`Trocar a taxa dos ${feeDraft.length} bairros para ${brl(fee)}? As taxas de agora serão perdidas.`)) return;
     feeDraft.forEach((f) => { f.fee = fee; }); drawFees(); feesChanged();
     toast(`Taxa ${brl(fee)} em todos os ${feeDraft.length} bairros`);
   }
 });
 $("view-taxas").addEventListener("input", (e) => {
   const k = e.target.dataset.txk;
-  if (k) { feeDraft[Number(e.target.dataset.i)][k] = parseNum(e.target.value); feesChanged(); return; }
+  if (k) { feeDraft[Number(e.target.dataset.i)][k] = parseNum(e.target.value); feesChanged(false); return; }
   if (e.target.id === "txSearch") { filterFees(); return; }
-  if (["txDisc", "c-min", "c-fee"].includes(e.target.id)) feesChanged();
+  if (["txDisc", "c-min", "c-fee"].includes(e.target.id)) feesChanged(false);
 });
 $("view-taxas").addEventListener("change", (e) => {
-  if (e.target.dataset.txk) { e.target.value = num(parseNum(e.target.value)); return; }
+  if (e.target.dataset.txk) {
+    e.target.value = num(parseNum(e.target.value)); const i = Number(e.target.dataset.i);
+    if (feeDraft[i].active && !(feeDraft[i].fee > 0)) { setActive(i, false); toast(`${feeDraft[i].bairro} ficou inativo: está sem taxa.`, true); } else feesChanged();
+    return;
+  }
   if (e.target.id === "txDiscOn") { syncTaxOpts(); if (e.target.checked && !$("txDisc").value) $("txDisc").focus(); }
-  if (["txFree", "txFirst", "txDiscOn", "c-other"].includes(e.target.id)) feesChanged();
+  if (["txFree", "txFirst", "c-other", "txDisc", "c-min", "c-fee"].includes(e.target.id)) feesChanged();
+  // Ligou o desconto sem a porcentagem: espera a pessoa digitar.
+  if (e.target.id === "txDiscOn") feesChanged(!e.target.checked || parseNum($("txDisc").value) > 0);
 });
 $("txAdd").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -929,7 +949,7 @@ $("txAdd").addEventListener("submit", (e) => {
     const f = { bairro: name, fee: 0, min: 0, active: true };
     feeDraft.push(f); sortFees(feeDraft); i = feeDraft.indexOf(f);
     $("txNew").value = ""; $("txSearch").value = "";
-    drawFees(); feesChanged();
+    drawFees(); feesChanged(false); // grava quando a taxa for digitada
   }
   const card = $("txGrid").querySelector(`.bcard[data-i="${i}"]`);
   if (card && !card.classList.contains("hidden")) {
@@ -955,8 +975,9 @@ function hourSelect(k, value) {
 }
 
 function renderSettings() {
+  // Uma parte com mudança ainda não gravada não é redesenhada: não apaga o que a pessoa acabou de mexer.
   // Cardápio
-  $("menuList").innerHTML = settings.groups.map((g) => {
+  if (!isDirty("cardapio")) $("menuList").innerHTML = settings.groups.map((g) => {
     const items = settings.menu.filter((m) => m.group === g.id);
     if (!items.length) return "";
     return `<div class="group-title">${esc(g.title)}</div>` + items.map((m) => `<div class="mrow${m.available ? "" : " off"}${m.combo ? " cb" : ""}" data-id="${m.id}">
@@ -970,18 +991,16 @@ function renderSettings() {
   }).join("");
 
   // Loja e contato
-  $("c-wa").value = settings.whatsapp;
-  $("c-pix").value = settings.pixKey;
-  $("c-notice").value = settings.notice;
+  if (!isDirty("loja")) { $("c-wa").value = settings.whatsapp; $("c-pix").value = settings.pixKey; $("c-notice").value = settings.notice; }
 
   // Taxas de entrega
   renderTaxas();
 
   // Entregadores
-  $("drivers").innerHTML = (settings.drivers || []).map(driverRow).join("");
+  if (!isDirty("entregadores")) $("drivers").innerHTML = (settings.drivers || []).map(driverRow).join("");
 
   // Horários
-  $("hours").innerHTML = [2, 3, 4, 5, 6, 0, 1].map((d) => {
+  if (!isDirty("horarios")) $("hours").innerHTML = [2, 3, 4, 5, 6, 0, 1].map((d) => {
     const h = settings.hours[d];
     return `<div class="hrow${h ? "" : " closed"}" data-day="${d}"><b>${DAY_NAMES[d]}</b>
       <label class="avail"><span class="switch"><input type="checkbox" data-k="on" ${h ? "checked" : ""}><i></i></span><span class="lbl">${h ? "Tem delivery" : "Sem delivery"}</span></label>
@@ -989,8 +1008,7 @@ function renderSettings() {
   }).join("");
 
   // Pix
-  $("c-pixmin").value = num(settings.pixOnlineMin);
-  $("c-only").value = settings.onlineOnlyFrom ? num(settings.onlineOnlyFrom) : "";
+  if (!isDirty("pix")) { $("c-pixmin").value = num(settings.pixOnlineMin); $("c-only").value = settings.onlineOnlyFrom ? num(settings.onlineOnlyFrom) : ""; }
   $("asaasState").className = `asaas ${pixOnline ? "on" : "off"}`;
   $("asaasState").innerHTML = pixOnline
     ? `<span class="big">✅</span><div><b>Asaas conectado</b><span>Pedidos com Pix pelo site geram QR Code e confirmam sozinhos.</span></div>`
@@ -1055,9 +1073,22 @@ $("itPhoto").addEventListener("change", async () => {
   catch { $("itErr").textContent = "Essa foto não abriu. Escolha outra, em JPG ou PNG."; }
 });
 
+// Só o que mudou em relação ao que está salvo.
+function menuDiff(menu, groups = settings.groups) {
+  const old = new Map(settings.menu.map((m) => [m.id, m])); const ids = new Set(menu.map((m) => m.id));
+  const edit = {};
+  for (const m of menu) {
+    const o = old.get(m.id); if (!o) continue;
+    const changed = Object.fromEntries(Object.entries(m).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(o[k])));
+    if (Object.keys(changed).length) edit[m.id] = changed;
+  }
+  const add = menu.filter((m) => !old.has(m.id));
+  return { edit, add, first: add.some((m) => m.combo), remove: [...old.keys()].filter((id) => !ids.has(id)), groups: groups.filter((g) => !settings.groups.some((x) => x.id === g.id)) };
+}
 async function saveMenu(menu, groups, done) {
-  const data = await api("/api/config", { method: "PUT", body: JSON.stringify({ menu, groups }) });
+  const data = await putConfig({ menuDiff: menuDiff(menu, groups) });
   settings = normalizeSettings(data.settings);
+  clean("cardapio");
   renderSettings(); closeItemForm(); closeCombo(); toast(done);
 }
 $("itemForm").addEventListener("submit", async (e) => {
@@ -1233,6 +1264,7 @@ function sectionBody(section) {
         const row = rowOf(m.id);
         if (!row) return m;
         const price = m.combo ? realPrice(m.combo, priceNow) : parseNum(row.querySelector('[data-k="price"]').value); const promo = readPromo(row.querySelector('[data-k="promo"]').value);
+        if (!(price > 0)) throw new Error(`Coloque o preço de ${m.cobertura} com ${m.recheio}.`);
         if (promo && !(promo < price)) throw new Error(`${m.combo ? m.cobertura : `${m.cobertura} com ${m.recheio}`}: o preço com desconto precisa ser menor que ${brl(price)}.`);
         if (m.combo) { const on = row.querySelector('[data-k="available"]').checked; return { ...m, price, promo, on, available: on }; }
         return { ...m, price, promo, available: row.querySelector('[data-k="available"]').checked };
@@ -1313,7 +1345,7 @@ function renderFrete() {
     <em>${!f.active ? "Desativado" : c ? FRETE_TXT[c.level] : "Digite o km"}</em></div>`).join("");
 }
 async function saveFrete(patch) {
-  const data = await api("/api/config", { method: "PUT", body: JSON.stringify({ frete: { ...settings.frete, ...patch } }) });
+  const data = await putConfig({ frete: { ...settings.frete, ...patch } });
   settings = normalizeSettings(data.settings); renderFrete();
 }
 async function measureFrete(store) {
@@ -1374,25 +1406,76 @@ $("frBox").addEventListener("change", async (e) => {
   try { await saveFrete(patch); toast("Conta atualizada ✓"); } catch (error) { toast(error.message, true); }
 });
 
-async function saveSection(section, btn) {
-  const ok = $(`ok-${section}`);
-  ok.textContent = ""; ok.classList.remove("bad", "pending");
+// Cada mudança é gravada sozinha: na hora nos botões de ligar, e ao sair do campo (ou Enter) no que é digitado.
+function commit(section) { clearTimeout(saveTimers[section]); delete saveTimers[section]; return (saving[section] = (saving[section] || Promise.resolve()).then(() => saveNow(section))); }
+function touched(section, done = true) {
+  revs[section] = (revs[section] || 0) + 1; dirty.set(section, done);
+  const ok = $(`ok-${section}`); ok.classList.remove("bad"); ok.classList.add("pending"); ok.textContent = done ? "Salvando…" : "Digitando… aperte Enter para salvar";
+  clearTimeout(saveTimers[section]); delete saveTimers[section];
+  if (done) saveTimers[section] = setTimeout(() => commit(section), 350);
+}
+async function saveNow(section) {
+  const ok = $(`ok-${section}`); const rev = revs[section];
+  const bad = (msg) => { ok.textContent = msg; ok.classList.remove("pending"); ok.classList.add("bad"); };
   let body;
-  try { body = sectionBody(section); } catch (error) { ok.textContent = error.message; ok.classList.add("bad"); return; }
+  try {
+    body = sectionBody(section);
+    if (section === "cardapio") body = { menuDiff: menuDiff(body.menu) };
+  } catch (error) { dirty.set(section, false); bad(`Não salvou. ${error.message}`); return false; }
+  try {
+    const data = await putConfig(body);
+    settings = normalizeSettings(data.settings);
+    if (rev !== revs[section]) return true; // já mexeu de novo: a próxima gravação avisa
+    clean(section); renderStore();
+    if (section === "cardapio") syncMenuRows();
+    if (section === "taxas") renderFrete();
+    if (section === "entregadores") [...document.querySelectorAll("#drivers tr")].forEach((tr) => { const d = settings.drivers.find((x) => x.pin === tr.querySelector('[data-k="pin"]').value.replace(/\D/g, "")); if (d) tr.dataset.id = d.id; });
+    ok.classList.remove("pending", "bad"); ok.textContent = `✓ Salvo às ${hhmm(Date.now())}`;
+    return true;
+  } catch (error) {
+    dirty.set(section, false); bad(`Não salvou: ${error.message} Vou tentar de novo.`);
+    if (secret && rev === revs[section]) { clearTimeout(saveTimers[section]); saveTimers[section] = setTimeout(() => commit(section), 5000); }
+    return false;
+  }
+}
+// Depois de gravar, acerta na lista o que depende de outro item (preço real e aviso do combo) sem tirar o cursor do lugar.
+function syncMenuRows() {
+  for (const m of settings.menu) {
+    const row = document.querySelector(`.mrow[data-id="${m.id}"]`); if (!row) continue;
+    row.classList.toggle("off", !m.available); row.querySelector(".money.promo").classList.toggle("on", m.promo > 0);
+    if (!m.combo) continue;
+    row.querySelector(".cb-price b").textContent = brl(m.price); row.querySelector(".cb-miss")?.remove();
+    if (m.on && !m.available) row.children[1].insertAdjacentHTML("beforeend", `<small class="cb-miss">Fora do site: falta um sabor do combo</small>`);
+  }
+}
+async function saveSection(section, btn) {
   const label = btn.textContent;
   btn.disabled = true; btn.textContent = "Salvando…";
-  try {
-    const data = await api("/api/config", { method: "PUT", body: JSON.stringify(body) });
-    settings = normalizeSettings(data.settings);
-    if (section === "taxas") { feesDirty = false; ok.classList.remove("pending"); }
-    renderStore(); renderSettings();
-    ok.textContent = `✓ Salvo às ${hhmm(Date.now())}`;
-    toast("Alterações salvas ✓");
-  } catch (error) {
-    ok.textContent = error.message; ok.classList.add("bad");
-  } finally {
-    btn.disabled = false; btn.textContent = label;
-  }
+  if (await commit(section)) toast("Alterações salvas ✓"); else toast($(`ok-${section}`).textContent, true);
+  btn.disabled = false; btn.textContent = label;
+}
+const AUTO = { "view-cardapio": "cardapio", "view-loja": "loja", "view-horarios": "horarios", "view-entregadores": "entregadores", "view-pix": "pix" };
+const autoSection = (e) => AUTO[e.target.closest(".view")?.id];
+document.addEventListener("input", (e) => { const s = autoSection(e); if (s && e.target.matches("input:not([type=checkbox])")) touched(s, false); });
+document.addEventListener("change", (e) => { const s = autoSection(e); if (s) touched(s); });
+document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches(".view input") && (autoSection(e) || e.target.dataset.txk)) e.target.blur(); });
+// Atualizou ou fechou logo depois de mexer: manda o que falta antes de sair. Se estava no meio da digitação, pergunta.
+const flush = () => { for (const s of Object.keys(saveTimers)) commit(s); };
+document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
+window.addEventListener("beforeunload", (e) => {
+  const risk = [...dirty.values()].includes(false) || (putting > 0 && Object.keys(saveTimers).length > 0);
+  flush(); if (risk) { e.preventDefault(); e.returnValue = ""; }
+});
+// Digitou e voltou ao que era: o navegador não avisa mudança, então confere ao sair do campo.
+document.addEventListener("focusout", (e) => {
+  if (!e.target.matches?.(".view input")) return;
+  const s = autoSection(e) || (e.target.closest("#view-taxas") && "taxas");
+  if (s) setTimeout(() => { if (dirty.get(s) === false && !document.activeElement?.matches("#view-taxas input")) touched(s); });
+});
+// Voltou para a tela: pega o que foi mudado em outro aparelho.
+async function refreshConfig() {
+  const busy = dirty.size || Date.now() - loadedAt < 15000 || freteBusy || !$("itemModal").hidden || !$("comboModal").hidden || document.activeElement?.matches("input,select,textarea");
+  if (!busy) await loadConfig().catch(() => {});
 }
 
 if (secret) start().catch(() => logout()); else $("login").classList.remove("hidden");
